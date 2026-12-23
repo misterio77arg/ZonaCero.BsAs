@@ -85,7 +85,7 @@ contenedores donde pueda aparecer. Para un contenedor nuevo: duplicar `BP_Cajon`
 | `shelter.gd` | `Shelter/ShelterGameMode`, `UI/ShelterScreen` |
 
 ## Provisorio
-- Los zombies son el maniquí de Epic teñido; armas, casas, autos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
+- Los zombies son el maniquí de Epic teñido; armas, casas, colectivos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
 
 ## Partida guardada
 Está en `Saved/SaveGames/partida.json` y se escribe con cada cambio en el refugio y al terminar la raid. Es texto: con el
@@ -108,7 +108,7 @@ El nivel de un mapa nuevo tiene que usar como *GameMode Override* `BP_RaidGameMo
 ## Mapa del centro
 `Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Se sale ahí desde el refugio; también se puede abrir y jugar directo. Las piezas que
 se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
-puede elegir el **Color** del auto, si el farol anda (**Lit**), y el **Text**, **Color** y **Lit** de los carteles.
+puede elegir si el farol anda (**Lit**), y el **Text**, **Color** y **Lit** de los carteles.
 Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Central y la Pensión.
 
 | Quiero cambiar | Dónde |
@@ -116,12 +116,22 @@ Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Centra
 | Qué tan oscura es la noche | actor `Imagen`, *Exposure > Min/Max EV100* (los dos iguales; más alto es más oscuro) |
 | Luz de fondo y de la luna | actores `LuzDelCielo` y `Luna`, *Intensity* |
 | Luz de los faroles o del Obelisco | `BP_Farol`, `BP_Obelisco` |
+| Modelo de los autos | `BP_Auto` (corto) y `BP_AutoLargo`, componente `Modelo`: *Static Mesh*, escala y altura |
 | Interior de los locales o de los edificios | `BP_Local`, `BP_EdificioSubible` |
 | Cuántas ventanas están prendidas y cuánto brillan | `Materials/M_Fachada`, *VentanasEncendidas* y *BrilloVentanas* |
 | Potencia de la linterna | `BP_Survivor`, componente `Flashlight`, *Intensity* |
 | Zombies del centro | los actores `Horda_...` (carpeta `Juego/Hordas`): *Count* y *Roam Radius* |
 | Contenedores del centro | carpeta `Contenedores`; se mueven, copian o borran a mano |
 | Duración de la raid en el centro | `BP_RaidCentro` |
+
+### Sumar un auto hecho con TRELLIS.2
+1. Exportarlo en GLB, que conserva metal y rugosidad (en FBX se importan sueltos). Si entra sin texturas, abrirlo en Blender y
+   volver a exportarlo como *glTF Binary* con imágenes PNG.
+2. Importarlo en `Items/vehiculos` con Nanite activado. TRELLIS.2 hace todo de 1 metro: la escala es el largo real en metros.
+3. Para cambiar uno del mapa, elegirlo como *Static Mesh* en `BP_Auto`. Para sumar otro, crear un Blueprint hijo de `BP_Auto`.
+
+Si vino de un FBX, el material se arregla usando `Materials/M_Vehiculo` como *Parent*, con la textura de metal y rugosidad en
+*OrmMap* (esa textura va sin *sRGB* y con compresión *Masks*).
 
 ## Rendimiento
 Medido en el centro con los 36 zombies, a 3840x2160, en la PC de desarrollo (Ryzen 7 3800X, RTX 5070 Ti): unos 130 cuadros
@@ -137,6 +147,7 @@ por segundo, también en plena pelea. Se mide con `Tools/Medir.ps1`; con el jueg
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.
 - `Tools/Medir.ps1`: cuánto tarda cada cuadro en 4K. Correrlo solo, con el editor cerrado. Con `-Ajustes` compara opciones.
 - `Tools/crear_mapas.py`: creó `WBP_Mapas`. Si ya existe, no la toca.
+- `Tools/poner_autos.py`: cambió los autos de cajas por los modelos. Si `BP_Auto` ya tiene modelo, no toca nada.
 - `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
 - Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.
 - `Tools/crear_contenido.py`: creó los assets iniciales. Solo crea lo que falta; no pisa cambios.

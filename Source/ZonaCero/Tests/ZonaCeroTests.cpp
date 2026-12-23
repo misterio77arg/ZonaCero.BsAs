@@ -1536,6 +1536,10 @@ bool FZonaCeroCityPhotos::RunTest(const FString&)
 	S.Photo(TEXT("HotelAdentro"), FVector(6700.f, 1650.f, 12.f), 60.f, 5.f);
 	S.Photo(TEXT("HotelPiso1"), FVector(7000.f, 2200.f, 402.f), -100.f, -5.f);
 	S.Photo(TEXT("Botin"), FVector(3700.f, 1900.f, 12.f), 90.f, -10.f);
+	S.Photo(TEXT("AutosInicio"), FVector(-11650.f, 350.f, 5.f), 35.f, -8.f);
+	S.Photo(TEXT("AutoOxidado"), FVector(-10700.f, -350.f, 5.f), -140.f, -8.f);
+	S.Photo(TEXT("AutoVolcado"), FVector(-5000.f, -350.f, 5.f), 5.f, -8.f);
+	S.Photo(TEXT("AutoDeCostado"), FVector(-8450.f, 200.f, 5.f), 10.f, -8.f);
 	// Con los 36 zombies, para comparar cuánto tarda cada cuadro.
 	S.LoadCity(true);
 	S.Photo(TEXT("InicioConZombies"), FVector(-11700.f, 0.f, 5.f), 0.f, 0.f);
@@ -1572,6 +1576,20 @@ bool FZonaCeroBuildings::RunTest(const FString&)
 {
 	const FScript S{ this };
 	S.LoadCity();
+	S.Check(TEXT("los autos tienen modelo y apoyan en la calle"), []()
+	{
+		TArray<AActor*> Cars = Pieces(TEXT("BP_Auto"));
+		Cars.Append(Pieces(TEXT("BP_AutoLargo")));
+		for (const AActor* Car : Cars)
+		{
+			const UStaticMeshComponent* Model = Car->FindComponentByClass<UStaticMeshComponent>();
+			if (!Model || !Model->GetStaticMesh() || FMath::Abs(Model->Bounds.GetBox().Min.Z) > 30.f)
+			{
+				return false;
+			}
+		}
+		return Cars.Num() > 0;
+	});
 	S.Check(TEXT("hay 12 locales y 2 edificios"), []() { return Pieces(TEXT("BP_Local")).Num() == 12 && Pieces(TEXT("BP_EdificioSubible")).Num() == 2; });
 	S.Check(TEXT("se llega al fondo de todos los locales"), []()
 	{
