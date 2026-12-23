@@ -1,0 +1,1026 @@
+// Pruebas automáticas del juego. Se corren con Tools/Probar.ps1.
+
+#include "CoreMinimal.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/TextBlock.h"
+#include "EngineUtils.h"
+#include "Engine/Engine.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/InputDeviceSubsystem.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Kismet/GameplayStatics.h"
+#include "Loot/GridInventory.h"
+#include "Loot/GroundItem.h"
+#include "Loot/ItemData.h"
+#include "Loot/LootContainer.h"
+#include "Loot/LootItem.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
+#include "Player/FlashlightComponent.h"
+#include "Player/InteractorComponent.h"
+#include "Player/Survivor.h"
+#include "Raid/ExtractionZone.h"
+#include "Raid/RaidGameMode.h"
+#include "Tests/AutomationCommon.h"
+#include "UI/GridView.h"
+#include "UI/InventoryScreen.h"
+#include "UI/RaidHud.h"
+#include "Weapons/FirearmComponent.h"
+#include "Weapons/MeleeWeaponComponent.h"
+#include "Zombies/Horde.h"
+#include "Zombies/Zombie.h"
+
+namespace ZonaCeroTests
+{
+	constexpr EAutomationTestFlags Flags = EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter;
+	const TCHAR* const MapPath = TEXT("/Game/Maps/MapaPrueba");
+	const TCHAR* const BasicZombie = TEXT("/Game/Blueprints/BP_Zombie.BP_Zombie_C");
+	const TCHAR* const Runner = TEXT("/Game/Blueprints/BP_Corredor.BP_Corredor_C");
+	const TCHAR* const Heavy = TEXT("/Game/Blueprints/BP_Gordo.BP_Gordo_C");
+
+	TWeakObjectPtr<AZombie> Zombie;
+
+	UWorld* World() { return AutomationCommon::GetAnyGameWorld(); }
+	APlayerController* Controller() { return UGameplayStatics::GetPlayerController(World(), 0); }
+	ASurvivor* Player() { return Cast<ASurvivor>(UGameplayStatics::GetPlayerPawn(World(), 0)); }
+	ARaidGameMode* Raid() { return World()->GetAuthGameMode<ARaidGameMode>(); }
+	float Gap() { return FVector::Dist2D(Player()->GetActorLocation(), Zombie->GetActorLocation()); }
+	bool Is(EZombieState State) { return Zombie->State == State; }
+
+	void Key(const FKey& InKey, bool bPressed)
+	{
+		Controller()->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(),
+			InKey, bPressed ? IE_Pressed : IE_Released, FPlatformTime::Cycles64()));
+	}
+	void Press(const FKey& InKey) { Key(InKey, true); }
+	void Release(const FKey& InKey) { Key(InKey, false); }
+
+	void PlacePlayer(const FVector& Feet, float Yaw, float Pitch = 0.f)
+	{
+		Player()->SetActorLocation(Feet + FVector(0.f, 0.f, 92.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Controller()->SetControlRotation(FRotator(Pitch, Yaw, 0.f));
+	}
+	void PlaceZombie(const FVector& Feet)
+	{
+		const float Half = Zombie->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		Zombie->SetActorLocation(Feet + FVector(0.f, 0.f, Half + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	UItemData* Data(const TCHAR* Name) { return LoadObject<UItemData>(nullptr, *FString::Printf(TEXT("/Game/Items/DA_%s.DA_%s"), Name, Name)); }
+	ULootItem* Item(const TCHAR* Name, int32 Amount = 1, int32 Loaded = 0) { return ULootItem::Create(Data(Name), Amount, Loaded); }
+	UGridInventory* Grid(int32 Width, int32 Height) { return UGridInventory::Create(GetTransientPackage(), FIntPoint(Width, Height)); }
+	UGridInventory* Bag() { return Player()->GetBackpack(); }
+	UInventoryScreen* Screen() { return Raid()->GetInventoryScreen(); }
+	FString Prompt() { return Raid()->GetHud()->Prompt->GetText().ToString(); }
+
+	/** Mochila con la pistola (y balas sueltas) y nada más; la deja en la mano. */
+	void GivePistol(int32 Loaded, int32 Reserve = 0)
+	{
+		Bag()->Empty();
+		Bag()->Add(Item(TEXT("Pistola"), 1, Loaded));
+		if (Reserve > 0)
+		{
+			Bag()->Add(Item(TEXT("Balas"), Reserve));
+		}
+		Player()->Equip(Player()->GetFirearm());
+	}
+
+	void LookAt(const FVector& Point)
+	{
+		Controller()->SetControlRotation((Point - Player()->GetEyeLocation()).Rotation());
+	}
+
+	TArray<AGroundItem*> Ground()
+	{
+		TArray<AGroundItem*> All;
+		for (AGroundItem* Each : TActorRange<AGroundItem>(World()))
+		{
+			All.Add(Each);
+		}
+		return All;
+	}
+
+	// Teclado y mouse de la interfaz. Entran por Slate, igual que los de verdad; sin ventana visible
+	// (así corre Probar.ps1) Slate no reparte el mouse, y entonces se le manda directo a la pantalla.
+	void UiKey(const FKey& InKey)
+	{
+		const FKeyEvent Event(InKey, FModifierKeysState(), 0, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+	}
+	FVector2D MouseAt = FVector2D::ZeroVector;
+	bool SlateFindsMouse()
+	{
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const bool bFound = Slate.LocateWindowUnderMouse(MouseAt, Slate.GetInteractiveTopLevelWindows()).IsValid();
+		UE_LOG(LogTemp, Verbose, TEXT("ZC mouse por %s"), bFound ? TEXT("Slate") : TEXT("la pantalla"));
+		return bFound;
+	}
+	void MouseMove(const FVector2D& Point)
+	{
+		const FPointerEvent Event(0, Point, MouseAt, TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
+		MouseAt = Point;
+		if (SlateFindsMouse())
+		{
+			FSlateApplication::Get().ProcessMouseMoveEvent(Event);
+		}
+		else
+		{
+			const TSharedRef<SWidget> Widget = Screen()->TakeWidget();
+			Widget->OnMouseMove(Widget->GetCachedGeometry(), Event);
+		}
+	}
+	void MouseButton(bool bDown, const FKey& Button = EKeys::LeftMouseButton)
+	{
+		const FPointerEvent Event(0, MouseAt, MouseAt, bDown ? TSet<FKey>{ Button } : TSet<FKey>(), Button, 0.f, FModifierKeysState());
+		if (SlateFindsMouse())
+		{
+			if (bDown)
+			{
+				FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, Event);
+			}
+			else
+			{
+				FSlateApplication::Get().ProcessMouseButtonUpEvent(Event);
+			}
+			return;
+		}
+		const TSharedRef<SWidget> Widget = Screen()->TakeWidget();
+		if (bDown)
+		{
+			Widget->OnMouseButtonDown(Widget->GetCachedGeometry(), Event);
+		}
+		else
+		{
+			Widget->OnMouseButtonUp(Widget->GetCachedGeometry(), Event);
+		}
+	}
+	void Click(const FVector2D& Point, const FKey& Button = EKeys::LeftMouseButton)
+	{
+		MouseMove(Point);
+		MouseButton(true, Button);
+		MouseButton(false, Button);
+	}
+	/** Arrastra de un punto a otro, girando en el camino si hace falta. */
+	void Drag(const FVector2D& From, const FVector2D& To, bool bRotate = false)
+	{
+		MouseMove(From);
+		MouseButton(true);
+		MouseMove(From + FVector2D(40.f, 0.f));
+		if (bRotate)
+		{
+			UiKey(EKeys::R);
+		}
+		MouseMove(To);
+		MouseButton(false);
+	}
+	FVector2D CenterOf(const UGridView* View, const ULootItem* Of)
+	{
+		return View->PointAt(FVector2D(Of->Cell) + FVector2D(Of->GetSize()) / 2.f);
+	}
+
+	/** Encola los pasos de una prueba; cada uno espera a que termine el anterior. */
+	struct FScript
+	{
+		FAutomationTestBase* Test;
+
+		void Do(TFunction<void()> Action) const
+		{
+			Enqueue([Action = MoveTemp(Action)]() { Action(); return true; });
+		}
+
+		void Wait(float Seconds) const
+		{
+			Enqueue([Seconds, Start = -1.0]() mutable
+			{
+				const double Now = World()->GetTimeSeconds();
+				if (Start < 0.0)
+				{
+					Start = Now;
+				}
+				return Now - Start >= Seconds;
+			});
+		}
+
+		void Check(const FString& What, TFunction<bool()> Condition, TFunction<float()> Value = nullptr) const
+		{
+			Do([T = Test, What, Condition = MoveTemp(Condition), Value = MoveTemp(Value)]()
+			{
+				const FString Detail = Value ? FString::Printf(TEXT(" (%.2f)"), Value()) : FString();
+				if (Condition())
+				{
+					UE_LOG(LogTemp, Display, TEXT("ZC OK     %s%s"), *What, *Detail);
+				}
+				else
+				{
+					T->AddError(TEXT("ZC FALLA  ") + What + Detail);
+				}
+			});
+		}
+
+		/** Espera hasta que se cumpla; si pasa el límite, falla. */
+		void Until(const FString& What, float Limit, TFunction<bool()> Condition) const
+		{
+			Enqueue([T = Test, What, Limit, Condition = MoveTemp(Condition), Elapsed = 0.0]() mutable
+			{
+				if (Condition())
+				{
+					UE_LOG(LogTemp, Display, TEXT("ZC OK     %s (%.2f s)"), *What, Elapsed);
+					return true;
+				}
+				Elapsed += FApp::GetDeltaTime();
+				if (Elapsed > Limit)
+				{
+					T->AddError(FString::Printf(TEXT("ZC FALLA  %s: no pasó en %.0f s"), *What, Limit));
+					return true;
+				}
+				return false;
+			});
+		}
+
+		void LoadMap() const
+		{
+			// AutomationOpenMap lo abriría ya, al armar la prueba; hay que abrirlo cuando le toca al paso.
+			static TWeakObjectPtr<UWorld> Previous;
+			Do([]()
+			{
+				Previous = World();
+				GEngine->Exec(World(), *FString::Printf(TEXT("Open %s"), MapPath));
+			});
+			Until(TEXT("carga el mapa con jugador y navegación"), 15.f, []()
+			{
+				if (!World() || World() == Previous.Get() || !World()->HasBegunPlay())
+				{
+					return false;
+				}
+				UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World());
+				FNavLocation Point;
+				return Raid() && Player() && Navigation && !Navigation->IsNavigationBuildInProgress()
+					&& Navigation->ProjectPointToNavigation(FVector(1200.f, 1200.f, 10.f), Point);
+			});
+		}
+
+		/** Mapa sin hordas y con un solo zombie quieto. */
+		void Setup(const TCHAR* ClassPath, const FVector& ZombieAt, float ZombieYaw, const FVector& PlayerAt, float PlayerYaw, float PlayerPitch = 0.f) const
+		{
+			LoadMap();
+			Do([=]()
+			{
+				for (AZombie* Other : TActorRange<AZombie>(World()))
+				{
+					Other->Destroy();
+				}
+				for (AHorde* Horde : TActorRange<AHorde>(World()))
+				{
+					Horde->Destroy();
+				}
+				PlacePlayer(PlayerAt, PlayerYaw, PlayerPitch);
+				UClass* Class = LoadClass<AZombie>(nullptr, ClassPath);
+				Zombie = World()->SpawnActor<AZombie>(Class, ZombieAt + FVector(0.f, 0.f, 95.f), FRotator(0.f, ZombieYaw, 0.f));
+				Zombie->SetIdle(1000.f);
+			});
+			Wait(0.1f);
+		}
+
+		/** Le pega al zombie, que vuelve a su lugar antes de cada golpe. */
+		void HitInPlace(const FVector& ZombieAt, int32 Hits) const
+		{
+			for (int32 Index = 0; Index < Hits; ++Index)
+			{
+				Do([ZombieAt]()
+				{
+					Player()->Stamina = 100.f;
+					if (!Is(EZombieState::Dead))
+					{
+						PlaceZombie(ZombieAt);
+					}
+					Player()->GetMelee()->Attack();
+				});
+				Wait(0.65f);
+			}
+		}
+
+	private:
+		static void Enqueue(TFunction<bool()> Step)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>(MoveTemp(Step)));
+		}
+	};
+
+	// Lugares del mapa de prueba. X es el fondo de la vereda norte; Y va a lo largo de la calle.
+	const FVector Sidewalk(1200.f, 2000.f, 8.f);
+	constexpr float West = -90.f;
+	constexpr float East = 90.f;
+	FVector Along(float Y) { return FVector(1200.f, Y, 8.f); }
+}
+
+using namespace ZonaCeroTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroControls, "ZonaCero.Controles", ZonaCeroTests::Flags)
+bool FZonaCeroControls::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Setup(BasicZombie, FVector(-1700.f, -2700.f, 8.f), 180.f, Along(2600.f), West);
+	S.Wait(0.3f);
+	static FVector Start;
+	S.Do([]() { Start = Player()->GetActorLocation(); Press(EKeys::W); });
+	S.Wait(1.f);
+	S.Check(TEXT("W camina hacia adelante a 3,2 m/s"), []() { return FMath::IsNearlyEqual(Player()->GetVelocity().Y, -320.f, 5.f); }, []() { return Player()->GetVelocity().Y; });
+	S.Do([]() { Press(EKeys::LeftShift); });
+	S.Wait(0.5f);
+	S.Check(TEXT("Shift corre a 5,8 m/s"), []() { return Player()->IsSprinting() && FMath::IsNearlyEqual(Player()->GetVelocity().Size2D(), 580.f, 5.f); }, []() { return Player()->GetVelocity().Size2D(); });
+	S.Do([]() { Release(EKeys::LeftShift); Release(EKeys::W); });
+	S.Wait(0.5f);
+	S.Check(TEXT("al soltar se detiene"), []() { return Player()->GetVelocity().Size() < 1.f; }, []() { return Player()->GetVelocity().Size(); });
+
+	S.Do([]() { Start = Player()->GetActorLocation(); Press(EKeys::D); });
+	S.Wait(0.4f);
+	S.Check(TEXT("D va a la derecha"), []() { return Player()->GetActorLocation().X > Start.X + 50.f; });
+	S.Do([]() { Release(EKeys::D); Press(EKeys::A); });
+	S.Wait(0.6f);
+	S.Check(TEXT("A va a la izquierda"), []() { return Player()->GetVelocity().X < -300.f; });
+	S.Do([]() { Release(EKeys::A); Press(EKeys::S); });
+	S.Wait(0.4f);
+	S.Check(TEXT("S retrocede"), []() { return Player()->GetVelocity().Y > 300.f; });
+	S.Do([]() { Release(EKeys::S); });
+	S.Wait(0.4f);
+
+	S.Do([]() { Start = Player()->GetActorLocation(); Press(EKeys::SpaceBar); });
+	S.Wait(0.35f);
+	S.Check(TEXT("Espacio salta"), []() { return Player()->GetActorLocation().Z > Start.Z + 50.f; }, []() { return Player()->GetActorLocation().Z - Start.Z; });
+	S.Do([]() { Release(EKeys::SpaceBar); });
+	S.Wait(0.8f);
+
+	static float EyeStanding;
+	S.Do([]() { EyeStanding = Player()->GetEyeLocation().Z; Press(EKeys::C); Release(EKeys::C); });
+	S.Wait(0.4f);
+	S.Check(TEXT("C agacha y baja la vista 60 cm"), []() { return Player()->bIsCrouched && FMath::IsNearlyEqual(EyeStanding - Player()->GetEyeLocation().Z, 60.f, 3.f); }, []() { return EyeStanding - Player()->GetEyeLocation().Z; });
+	S.Do([]() { Press(EKeys::C); Release(EKeys::C); });
+	S.Wait(0.4f);
+	S.Check(TEXT("C de nuevo lo para"), []() { return !Player()->bIsCrouched && FMath::IsNearlyEqual(EyeStanding, Player()->GetEyeLocation().Z, 3.f); });
+
+	static float LeanStart;
+	S.Do([]() { LeanStart = Player()->GetEyeLocation().X; Press(EKeys::E); });
+	S.Wait(0.4f);
+	S.Check(TEXT("E inclina a la derecha"), []() { return FMath::IsNearlyEqual(Player()->GetEyeLocation().X - LeanStart, 40.f, 2.f); }, []() { return Player()->GetEyeLocation().X - LeanStart; });
+	S.Do([]() { Release(EKeys::E); Press(EKeys::Q); });
+	S.Wait(0.5f);
+	S.Check(TEXT("Q inclina a la izquierda"), []() { return FMath::IsNearlyEqual(Player()->GetEyeLocation().X - LeanStart, -40.f, 2.f); }, []() { return Player()->GetEyeLocation().X - LeanStart; });
+	S.Do([]() { Release(EKeys::Q); });
+
+	static FRotator Look;
+	S.Do([]()
+	{
+		Look = Controller()->GetControlRotation();
+		const FInputDeviceId Device = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		Controller()->InputKey(FInputKeyEventArgs(nullptr, Device, EKeys::MouseX, 100.f, 1.f / 60.f, 1, FPlatformTime::Cycles64()));
+		Controller()->InputKey(FInputKeyEventArgs(nullptr, Device, EKeys::MouseY, 100.f, 1.f / 60.f, 1, FPlatformTime::Cycles64()));
+	});
+	S.Wait(0.1f);
+	S.Check(TEXT("el mouse a la derecha gira a la derecha"), []() { return FMath::IsNearlyEqual(FRotator::NormalizeAxis(Controller()->GetControlRotation().Yaw - Look.Yaw), 11.5f, 1.f); }, []() { return FRotator::NormalizeAxis(Controller()->GetControlRotation().Yaw - Look.Yaw); });
+	S.Check(TEXT("el mouse hacia arriba mira hacia arriba"), []() { return FMath::IsNearlyEqual(FRotator::NormalizeAxis(Controller()->GetControlRotation().Pitch - Look.Pitch), 11.5f, 1.f); }, []() { return FRotator::NormalizeAxis(Controller()->GetControlRotation().Pitch - Look.Pitch); });
+
+	S.Do([]() { Press(EKeys::T); Release(EKeys::T); });
+	S.Wait(0.1f);
+	S.Check(TEXT("T prende la linterna"), []() { return Player()->GetFlashlight()->IsOn() && Player()->GetFlashlight()->IsVisible(); });
+	S.Do([]() { Press(EKeys::Two); Release(EKeys::Two); });
+	S.Wait(0.1f);
+	S.Check(TEXT("sin pistola en la mochila no se puede sacar"), []() { return Player()->GetEquipped() == Player()->GetMelee(); });
+	S.Do([]() { GivePistol(7, 14); Player()->Equip(Player()->GetMelee()); Press(EKeys::Two); Release(EKeys::Two); });
+	S.Wait(0.1f);
+	S.Check(TEXT("2 saca la pistola"), []() { return Player()->GetEquipped() == Player()->GetFirearm() && Player()->GetFirearm()->IsVisible() && !Player()->GetMelee()->IsVisible(); });
+	S.Do([]() { Press(EKeys::LeftMouseButton); Release(EKeys::LeftMouseButton); });
+	S.Wait(0.1f);
+	S.Check(TEXT("clic dispara"), []() { return Player()->GetFirearm()->GetLoaded() == 6; });
+	S.Do([]() { Press(EKeys::R); Release(EKeys::R); });
+	S.Wait(0.1f);
+	S.Check(TEXT("R recarga"), []() { return Player()->GetFirearm()->IsReloading(); });
+	S.Do([]() { Press(EKeys::One); Release(EKeys::One); });
+	S.Wait(0.1f);
+	S.Check(TEXT("1 vuelve al caño y corta la recarga"), []() { return Player()->GetEquipped() == Player()->GetMelee() && !Player()->GetFirearm()->IsReloading() && Player()->GetFirearm()->GetLoaded() == 6; });
+	S.Do([]() { Press(EKeys::LeftMouseButton); Release(EKeys::LeftMouseButton); });
+	S.Wait(0.1f);
+	S.Check(TEXT("clic pega con el caño"), []() { return Player()->GetMelee()->IsBusy() && Player()->Stamina == 80.f; }, []() { return Player()->Stamina; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroMap, "ZonaCero.Mapa", ZonaCeroTests::Flags)
+bool FZonaCeroMap::RunTest(const FString&)
+{
+	const FScript S{ this };
+	// Entrar agachado al galpón por el hueco: parado no se pasa y adentro del hueco no se puede parar.
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, FVector(-1200.f, 380.f, 8.f), East);
+	S.Do([]() { Press(EKeys::W); });
+	S.Wait(1.f);
+	S.Check(TEXT("parado no entra por el hueco del galpón"), []() { return Player()->GetActorLocation().Y < 500.f; }, []() { return Player()->GetActorLocation().Y; });
+	S.Do([]() { Press(EKeys::C); Release(EKeys::C); });
+	S.Wait(3.f);
+	S.Do([]() { Release(EKeys::W); });
+	S.Check(TEXT("agachado sí"), []() { return Player()->GetActorLocation().Y > 600.f; }, []() { return Player()->GetActorLocation().Y; });
+	S.Do([]() { PlacePlayer(FVector(-1200.f, 510.f, 8.f), East); Press(EKeys::C); Release(EKeys::C); });
+	S.Wait(0.5f);
+	S.Check(TEXT("debajo del hueco no se puede parar"), []() { return bool(Player()->bIsCrouched); });
+
+	// Rampa a la terraza de la Casa B.
+	S.Do([]() { PlacePlayer(FVector(650.f, -190.f, 8.f), 0.f); Press(EKeys::C); Release(EKeys::C); });
+	S.Wait(0.5f);
+	S.Do([]() { Press(EKeys::W); });
+	S.Wait(2.6f);
+	S.Do([]() { Release(EKeys::W); });
+	S.Check(TEXT("se sube a la terraza por la rampa"), []() { return Player()->GetFeetLocation().Z > 280.f; }, []() { return Player()->GetFeetLocation().Z; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroRaid, "ZonaCero.Raid", ZonaCeroTests::Flags)
+bool FZonaCeroRaid::RunTest(const FString&)
+{
+	const FScript S{ this };
+	const FVector FarZombie(1700.f, -2700.f, 8.f);
+	const FVector Exit(0.f, 2500.f, 8.f);
+	S.Setup(BasicZombie, FarZombie, 0.f, Exit, 0.f);
+	S.Wait(3.f);
+	S.Check(TEXT("en la salida empieza la cuenta"), []() { return Raid()->GetZones().Num() == 1 && Raid()->GetZones()[0]->IsPlayerInside() && Raid()->GetZones()[0]->GetTimeLeft() < 4.5f; });
+	S.Do([]() { PlacePlayer(FVector(0.f, 1500.f, 8.f), 0.f); });
+	S.Wait(0.2f);
+	S.Check(TEXT("al salir vuelve a cero"), []() { return !Raid()->GetZones()[0]->IsPlayerInside() && Raid()->GetZones()[0]->GetTimeLeft() == 7.f; });
+	S.Do([Exit]() { PlacePlayer(Exit, 0.f); });
+	S.Until(TEXT("a los 7 segundos extrae"), 8.f, []() { return Raid()->Result == ERaidResult::Extracted; });
+	S.Check(TEXT("la pantalla dice EXTRAJISTE"), []() { return Raid()->GetHud()->EndTitle->GetText().ToString() == TEXT("EXTRAJISTE"); });
+	S.Check(TEXT("el botón espera un instante"), []() { return !Raid()->GetHud()->RestartButton->GetIsEnabled(); });
+	S.Until(TEXT("y después se habilita"), 2.f, []() { return Raid()->GetHud()->RestartButton->GetIsEnabled(); });
+	S.Do([]() { Raid()->GetHud()->RestartButton->OnClicked.Broadcast(); });
+	S.Until(TEXT("se puede jugar de nuevo"), 15.f, []() { return World() && Raid() && Player() && Raid()->Result == ERaidResult::InProgress; });
+
+	S.Setup(BasicZombie, FarZombie, 0.f, Sidewalk, 0.f);
+	S.Do([]() { Raid()->TimeLeft = 0.5f; });
+	S.Wait(0.8f);
+	S.Check(TEXT("sin tiempo se pierde la raid"), []() { return Raid()->Result == ERaidResult::TimeUp; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroSenses, "ZonaCero.Sentidos", ZonaCeroTests::Flags)
+bool FZonaCeroSenses::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Setup(BasicZombie, Along(1200.f), West, Along(2200.f), West);
+	S.Wait(2.f);
+	S.Check(TEXT("de espaldas y quieto no te nota"), []() { return Is(EZombieState::Wander); });
+	S.Do([]() { Press(EKeys::C); Release(EKeys::C); Press(EKeys::W); });
+	S.Wait(3.f);
+	S.Check(TEXT("agachado de espaldas no te oye"), []() { return Is(EZombieState::Wander); }, &Gap);
+	S.Do([]() { Press(EKeys::LeftShift); });
+	S.Wait(0.4f);
+	S.Check(TEXT("corriendo te oye"), []() { return !Is(EZombieState::Wander); });
+	S.Do([]() { Release(EKeys::LeftShift); Release(EKeys::W); });
+
+	S.Setup(BasicZombie, Along(1200.f), East, Along(2200.f), West);
+	S.Wait(0.2f);
+	S.Check(TEXT("tarda en reaccionar"), []() { return Is(EZombieState::Wander); });
+	S.Wait(0.6f);
+	S.Check(TEXT("de frente te persigue"), []() { return Is(EZombieState::Chase); });
+
+	S.Setup(BasicZombie, FVector(1100.f, -1400.f, 8.f), East, FVector(1100.f, -900.f, 8.f), West);
+	S.Wait(2.f);
+	S.Check(TEXT("no ve a través de la pared"), []() { return Is(EZombieState::Wander); });
+	S.Do([]() { Player()->GetFlashlight()->Toggle(); });
+	S.Wait(1.f);
+	S.Check(TEXT("el haz no atraviesa paredes"), []() { return Is(EZombieState::Wander); });
+
+	S.Setup(BasicZombie, FVector(0.f, 200.f, 0.f), East, FVector(0.f, 2200.f, 0.f), East);
+	S.Wait(1.5f);
+	S.Check(TEXT("a 20 m a oscuras no te ve"), []() { return Is(EZombieState::Wander); });
+	S.Do([]() { Player()->GetFlashlight()->Toggle(); });
+	S.Wait(1.f);
+	S.Check(TEXT("con la linterna te ve de más lejos"), []() { return Is(EZombieState::Chase); });
+
+	S.Setup(BasicZombie, Along(1200.f), West, Along(2200.f), East);
+	S.Do([]() { Player()->GetFlashlight()->Toggle(); });
+	S.Wait(1.f);
+	S.Check(TEXT("de espaldas y sin alumbrarlo no te nota"), []() { return Is(EZombieState::Wander); });
+	S.Do([]() { Controller()->SetControlRotation(FRotator(0.f, West, 0.f)); });
+	S.Wait(0.3f);
+	S.Check(TEXT("si lo alumbrás viene a mirar"), []() { return !Is(EZombieState::Wander); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroAttack, "ZonaCero.Ataque", ZonaCeroTests::Flags)
+bool FZonaCeroAttack::RunTest(const FString&)
+{
+	const FScript S{ this };
+	// El jugador está adentro de la Casa B; el zombie tiene que entrar por una puerta.
+	S.Setup(BasicZombie, FVector(1100.f, -1400.f, 8.f), West, FVector(1200.f, -800.f, 8.f), 0.f);
+	S.Do([]() { Zombie->Investigate(Player()->GetFeetLocation()); });
+	S.Until(TEXT("rodea la casa y te encuentra"), 25.f, []() { return Is(EZombieState::Chase); });
+	S.Until(TEXT("te pega"), 10.f, []() { return Player()->Health < 100.f; });
+	S.Check(TEXT("saca 20 de vida"), []() { return Player()->Health == 80.f; }, []() { return Player()->Health; });
+	S.Until(TEXT("te mata y termina la raid"), 15.f, []() { return Raid()->Result == ERaidResult::Died; });
+	S.Check(TEXT("la pantalla dice MORISTE"), []() { return Raid()->GetHud()->EndTitle->GetText().ToString() == TEXT("MORISTE"); });
+	static FVector Stopped;
+	S.Do([]() { Stopped = Zombie->GetActorLocation(); });
+	S.Wait(0.5f);
+	S.Check(TEXT("los zombies se detienen"), []() { return Zombie->GetActorLocation().Equals(Stopped, 0.1f); });
+
+	S.Setup(BasicZombie, Along(2300.f), West, Along(2000.f), West);
+	S.Wait(0.5f);
+	S.Do([]() { Press(EKeys::W); });
+	S.Wait(5.f);
+	S.Do([]() { Release(EKeys::W); });
+	S.Check(TEXT("caminando zafás del común"), []() { return Player()->Health == 100.f && Is(EZombieState::Chase); }, &Gap);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroHorde, "ZonaCero.Horda", ZonaCeroTests::Flags)
+bool FZonaCeroHorde::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static TArray<TWeakObjectPtr<AZombie>> All;
+	static TArray<FVector> Starts;
+	S.LoadMap();
+	S.Wait(0.5f);
+	S.Do([]()
+	{
+		All.Reset();
+		Starts.Reset();
+		for (AZombie* Each : TActorRange<AZombie>(World()))
+		{
+			All.Add(Each);
+			Starts.Add(Each->GetActorLocation());
+		}
+	});
+	S.Check(TEXT("son 12 zombies"), []() { return All.Num() == 12; }, []() { return float(All.Num()); });
+	S.Check(TEXT("nacen en el suelo"), []() { return !All.ContainsByPredicate([](const TWeakObjectPtr<AZombie>& Each) { return FMath::Abs(Each->GetFeetLocation().Z) > 40.f; }); });
+	S.Check(TEXT("nacen lejos del jugador"), []() { return !All.ContainsByPredicate([](const TWeakObjectPtr<AZombie>& Each) { return Each->GetDistanceTo(Player()) < 1200.f; }); });
+	S.Do([]()
+	{
+		Player()->GetCharacterMovement()->DisableMovement();
+		PlacePlayer(FVector(0.f, 0.f, 6000.f), 0.f);
+	});
+	S.Wait(60.f);
+	S.Check(TEXT("en un minuto deambulan"), []()
+	{
+		int32 Moved = 0;
+		for (int32 Index = 0; Index < All.Num(); ++Index)
+		{
+			Moved += FVector::Dist(All[Index]->GetActorLocation(), Starts[Index]) > 100.f;
+		}
+		return Moved >= 8;
+	});
+	S.Check(TEXT("siguen adentro del mapa"), []()
+	{
+		return !All.ContainsByPredicate([](const TWeakObjectPtr<AZombie>& Each)
+		{
+			const FVector Feet = Each->GetFeetLocation();
+			return Feet.Z < -10.f || Feet.Z > 350.f || FMath::Abs(Feet.X) > 2000.f || FMath::Abs(Feet.Y) > 3000.f;
+		});
+	});
+	S.Check(TEXT("uno avisa a los demás"), []()
+	{
+		for (AHorde* Horde : TActorRange<AHorde>(World()))
+		{
+			if (Horde->GetZombies().Num() == 5)
+			{
+				AZombie* Spotter = Horde->GetZombies()[0];
+				for (int32 Index = 1; Index < 5; ++Index)
+				{
+					Horde->GetZombies()[Index]->SetActorLocation(Spotter->GetActorLocation() + FVector(0.f, 80.f * Index, 5.f));
+				}
+				Spotter->OnSpottedPlayer.Broadcast(Spotter, FVector(1200.f, 1400.f, 8.f));
+				for (int32 Index = 1; Index < 5; ++Index)
+				{
+					if (Horde->GetZombies()[Index]->State != EZombieState::Investigate)
+					{
+						return false;
+					}
+				}
+				return true;
+			}
+		}
+		return false;
+	});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroMelee, "ZonaCero.Golpes", ZonaCeroTests::Flags)
+bool FZonaCeroMelee::RunTest(const FString&)
+{
+	const FScript S{ this };
+	const FVector Near = Along(1840.f);
+	S.Setup(BasicZombie, Near, West, Sidewalk, West, -28.f);
+	S.Do([]() { Player()->GetMelee()->Attack(); });
+	S.Wait(0.3f);
+	S.Check(TEXT("el caño saca 35 y aturde"), []() { return Zombie->Health == 65.f && Is(EZombieState::Stagger); }, []() { return Zombie->Health; });
+	S.Wait(0.35f);
+	S.Check(TEXT("lo empuja"), []() { return Zombie->GetActorLocation().Y < 1800.f; }, []() { return Zombie->GetActorLocation().Y; });
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("aguanta 2 golpes al cuerpo"), []() { return !Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("muere al tercero"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+	S.Wait(1.5f);
+	S.Check(TEXT("el cuerpo cae al piso"), []() { return Zombie->GetMesh()->IsSimulatingPhysics() && Zombie->GetMesh()->GetBoneLocation(TEXT("head")).Z < 70.f; }, []() { return Zombie->GetMesh()->GetBoneLocation(TEXT("head")).Z; });
+	S.Do([]() { Press(EKeys::W); });
+	S.Wait(1.5f);
+	S.Do([]() { Release(EKeys::W); });
+	S.Check(TEXT("el cuerpo no estorba"), []() { return Player()->GetActorLocation().Y < 1700.f; }, []() { return Player()->GetActorLocation().Y; });
+
+	S.Setup(BasicZombie, Near, West, Sidewalk, West);
+	S.HitInPlace(Near, 2);
+	S.Check(TEXT("2 a la cabeza lo matan"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+
+	S.Setup(BasicZombie, Along(1600.f), West, Sidewalk, West);
+	static int32 Swings;
+	S.Do([]() { Swings = 0; });
+	for (int32 Index = 0; Index < 7; ++Index)
+	{
+		S.Do([]() { Swings += Player()->GetMelee()->Attack(); });
+		S.Wait(0.65f);
+	}
+	S.Check(TEXT("de lejos no llega"), []() { return Zombie->Health == 100.f; });
+	S.Check(TEXT("la energía alcanza para 5 golpes seguidos"), []() { return Swings == 5; }, []() { return float(Swings); });
+
+	S.Setup(BasicZombie, FVector(1100.f, -1145.f, 8.f), West, FVector(1100.f, -1045.f, 8.f), West);
+	S.Do([]() { Player()->GetMelee()->Attack(); });
+	S.Wait(0.4f);
+	S.Check(TEXT("no pega a través de la pared"), []() { return Zombie->Health == 100.f; });
+
+	S.Setup(BasicZombie, Along(1880.f), East, Sidewalk, West);
+	S.Until(TEXT("ataca de cerca"), 3.f, []() { return Is(EZombieState::Attack); });
+	S.Do([]() { Player()->GetMelee()->Attack(); });
+	S.Wait(0.6f);
+	S.Check(TEXT("un golpe a tiempo corta el ataque"), []() { return Player()->Health == 100.f && Zombie->Health < 100.f; }, []() { return Player()->Health; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroPistol, "ZonaCero.Pistola", ZonaCeroTests::Flags)
+bool FZonaCeroPistol::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Setup(BasicZombie, Along(1000.f), West, Sidewalk, West, -4.f);
+	S.Do([]() { GivePistol(7); Player()->GetFirearm()->Attack(); });
+	S.Check(TEXT("un tiro al cuerpo saca 55"), []() { return Zombie->Health == 45.f; }, []() { return Zombie->Health; });
+	S.Check(TEXT("levanta la mira"), []() { return FMath::IsNearlyEqual(FRotator::NormalizeAxis(Controller()->GetControlRotation().Pitch), -2.f, 0.1f); });
+	S.Check(TEXT("hay que esperar entre tiros"), []() { return !Player()->GetFirearm()->Attack(); });
+	S.Wait(0.4f);
+	S.Do([]() { Controller()->SetControlRotation(FRotator(-4.f, West, 0.f)); });
+	S.Wait(0.05f);
+	S.Do([]() { Player()->GetFirearm()->Attack(); });
+	S.Check(TEXT("dos lo matan"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+
+	S.Setup(BasicZombie, Along(1000.f), West, Sidewalk, West, 0.f);
+	S.Do([]() { GivePistol(7); Player()->GetFirearm()->Attack(); });
+	S.Check(TEXT("uno a la cabeza lo mata"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+
+	// De espaldas a 30 m: el tiro va para otro lado, pero lo oye.
+	S.Setup(BasicZombie, Along(-600.f), West, Along(2400.f), East);
+	S.Do([]() { GivePistol(1); Player()->GetFirearm()->Attack(); });
+	S.Wait(0.25f);
+	S.Check(TEXT("el disparo se oye a 30 m"), []() { return Is(EZombieState::Investigate); });
+	S.Wait(0.3f);
+	S.Check(TEXT("sin balas no dispara"), []() { return !Player()->GetFirearm()->Attack() && Player()->GetFirearm()->GetLoaded() == 0; });
+	S.Do([]() { Bag()->Add(Item(TEXT("Balas"), 5)); Player()->GetFirearm()->Reload(); });
+	S.Wait(1.9f);
+	S.Check(TEXT("recarga solo lo que hay"), []() { return Player()->GetFirearm()->GetLoaded() == 5 && Player()->GetFirearm()->GetReserve() == 0; });
+	S.Do([]() { Bag()->Remove(Bag()->First(Data(TEXT("Pistola")))); });
+	S.Check(TEXT("si la dejás, volvés al caño"), []() { return Player()->GetEquipped() == Player()->GetMelee() && Player()->GetMelee()->IsVisible(); });
+
+	// El área de la salida no tiene que frenar los tiros.
+	S.Setup(BasicZombie, FVector(0.f, 1900.f, 0.f), West, FVector(0.f, 2600.f, 0.f), West, -4.f);
+	S.Do([]() { GivePistol(7); Player()->GetFirearm()->Attack(); });
+	S.Check(TEXT("se puede disparar desde la salida"), []() { return Zombie->Health == 45.f; }, []() { return Zombie->Health; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroTypes, "ZonaCero.Tipos", ZonaCeroTests::Flags)
+bool FZonaCeroTypes::RunTest(const FString&)
+{
+	const FScript S{ this };
+	const FVector Near = Along(1840.f);
+	for (const bool bSprint : { false, true })
+	{
+		S.Setup(Runner, Along(2300.f), West, Sidewalk, West);
+		S.Wait(0.3f);
+		S.Do([bSprint]() { Press(EKeys::W); if (bSprint) { Press(EKeys::LeftShift); } });
+		S.Wait(bSprint ? 3.f : 5.f);
+		S.Do([]() { Release(EKeys::LeftShift); Release(EKeys::W); });
+		if (bSprint)
+		{
+			S.Check(TEXT("corriendo zafás del corredor"), []() { return Player()->Health == 100.f && Gap() > 400.f; }, &Gap);
+		}
+		else
+		{
+			S.Check(TEXT("caminando te alcanza el corredor"), []() { return Player()->Health < 100.f; }, []() { return Player()->Health; });
+		}
+	}
+	S.Setup(Runner, Near, West, Sidewalk, West, -28.f);
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("el corredor aguanta un golpe"), []() { return !Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("cae al segundo"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+	S.Setup(Runner, Near, West, Sidewalk, West);
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("o a uno en la cabeza"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+
+	S.Setup(Heavy, Near, West, Sidewalk, West, -28.f);
+	S.Do([]() { Player()->Health = 10000.f; });
+	S.HitInPlace(Near, 5);
+	S.Check(TEXT("el gordo aguanta 5 golpes"), []() { return Zombie->Health == 25.f; }, []() { return Zombie->Health; });
+	S.Check(TEXT("y saca 45 por golpe"), []() { return Player()->Health < 10000.f && FMath::Fmod(10000.f - Player()->Health, 45.f) == 0.f; }, []() { return Player()->Health; });
+	S.HitInPlace(Near, 1);
+	S.Check(TEXT("cae al sexto"), []() { return Is(EZombieState::Dead); }, []() { return Zombie->Health; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroInventory, "ZonaCero.Inventario", ZonaCeroTests::Flags)
+bool FZonaCeroInventory::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Do([S]()
+	{
+		auto Check = [S](const TCHAR* What, bool bOk)
+		{
+			if (bOk) { UE_LOG(LogTemp, Display, TEXT("ZC OK     %s"), What); }
+			else { S.Test->AddError(FString(TEXT("ZC FALLA  ")) + What); }
+		};
+		const UItemData* Ammo = Data(TEXT("Balas"));
+
+		UGridInventory* Box = Grid(3, 2);
+		ULootItem* Battery = Item(TEXT("Bateria")); // 2x2
+		ULootItem* Fernet = Item(TEXT("Fernet")); // 1x2
+		Check(TEXT("entra lo que cabe"), Box->Add(Battery) && Box->Add(Fernet));
+		Check(TEXT("lleno no acepta más"), !Box->HasRoomFor(Item(TEXT("Lata"))) && !Box->Add(Item(TEXT("Lata"))) && Box->GetItems().Num() == 2);
+		Check(TEXT("suma el valor"), Box->GetTotalValue() == 7200);
+		Check(TEXT("encuentra por casilla"), Box->ItemAt(FIntPoint(1, 1)) == Battery && Box->ItemAt(FIntPoint(2, 1)) == Fernet);
+
+		UGridInventory* Flat = Grid(2, 1);
+		Check(TEXT("gira para que entre"), Box->Transfer(Fernet, Flat) && Fernet->bRotated && !Box->Contains(Fernet));
+		Check(TEXT("si no entra se queda"), !Box->Transfer(Battery, Flat) && Box->Contains(Battery) && !Battery->bRotated);
+		Check(TEXT("no se superponen"), !Flat->Move(Fernet, Box, FIntPoint(1, 0), true) && Flat->Contains(Fernet) && Fernet->bRotated);
+		Check(TEXT("no se sale del borde"), !Box->Move(Battery, Box, FIntPoint(2, 0), false) && !Box->Move(Battery, Box, FIntPoint(-1, 0), false));
+		Check(TEXT("se corre sobre sí mismo"), Box->Move(Battery, Box, FIntPoint(1, 0), false) && Battery->Cell == FIntPoint(1, 0));
+
+		UGridInventory* Stacks = Grid(2, 1);
+		Stacks->Add(Item(TEXT("Balas"), 15));
+		Stacks->Add(Item(TEXT("Balas"), 8));
+		Check(TEXT("las balas se apilan hasta 20"), Stacks->GetItems().Num() == 2 && Stacks->GetItems()[0]->Amount == 20 && Stacks->Count(Ammo) == 23);
+		Check(TEXT("valen por unidad"), Stacks->GetTotalValue() == 23 * 300);
+		UGridInventory* Small = Grid(1, 1);
+		ULootItem* Rest = Item(TEXT("Balas"), 19);
+		Small->Add(Rest);
+		Stacks->GetItems()[1]->Amount = 10;
+		Check(TEXT("pasa solo las que entran"), !Small->Transfer(Rest, Stacks) && Rest->Amount == 9 && Small->Contains(Rest) && Stacks->Count(Ammo) == 40);
+		Check(TEXT("saca de varias pilas"), Stacks->Take(Ammo, 25) == 25 && Stacks->Count(Ammo) == 15 && Stacks->GetItems().Num() == 1);
+		Check(TEXT("arrastrar encima junta"), Small->Move(Rest, Stacks, Stacks->GetItems()[0]->Cell, false) && Small->Contains(Rest) && Rest->Amount == 4 && Stacks->Count(Ammo) == 20);
+		Check(TEXT("no saca más de las que hay"), Stacks->Take(Ammo, 99) == 20 && Stacks->GetItems().IsEmpty());
+		ULootItem* Spent = Item(TEXT("Balas"), 2);
+		Stacks->Add(Spent);
+		Stacks->Take(Ammo, 2);
+		Check(TEXT("una pila gastada no reaparece"), !Stacks->Move(Spent, Small, FIntPoint::ZeroValue, false) && !Stacks->Transfer(Spent, Small) && !Small->Contains(Spent));
+		Check(TEXT("formato de plata"), FormatMoney(0) == TEXT("$0") && FormatMoney(950) == TEXT("$950") && FormatMoney(12300) == TEXT("$12.300") && FormatMoney(1002003) == TEXT("$1.002.003"));
+	});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroScreen, "ZonaCero.Pantalla", ZonaCeroTests::Flags)
+bool FZonaCeroScreen::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static TStrongObjectPtr<ULootItem> Fernet;
+	static TStrongObjectPtr<ULootItem> Battery;
+	static TWeakObjectPtr<ALootContainer> Box;
+	static FVector Start;
+	const FVector FarZombie(1700.f, -2700.f, 8.f);
+
+	S.Setup(BasicZombie, FarZombie, 0.f, FVector(-900.f, -1920.f, 8.f), 180.f);
+	S.Do([]()
+	{
+		Box.Reset();
+		for (ALootContainer* Each : TActorRange<ALootContainer>(World()))
+		{
+			// El cajón del kiosco: el más cercano a donde se paró el jugador.
+			if (!Box.IsValid() || Each->GetDistanceTo(Player()) < Box->GetDistanceTo(Player()))
+			{
+				Box = Each;
+			}
+		}
+		Box->GetInventory()->Empty();
+		Fernet.Reset(Item(TEXT("Fernet")));
+		Battery.Reset(Item(TEXT("Bateria")));
+		Box->GetInventory()->Add(Battery.Get());
+		Box->GetInventory()->Add(Fernet.Get());
+		LookAt(Box->GetActorLocation() + FVector(0.f, 0.f, 30.f));
+	});
+	S.Wait(0.2f);
+	S.Check(TEXT("muestra el cartel"), []() { return Prompt() == TEXT("[F] Revisar cajón"); });
+	S.Do([]() { Start = Player()->GetActorLocation(); Press(EKeys::S); });
+	S.Wait(0.1f);
+	S.Do([]() { Press(EKeys::F); });
+	S.Wait(0.2f);
+	S.Check(TEXT("F abre el contenedor, todavía revisando"), []() { return Screen()->IsOpen() && !Box->IsSearched() && Screen()->GetContainerGrid()->GetVisibility() == ESlateVisibility::Hidden && Prompt().IsEmpty(); });
+	S.Do([]() { Start = Player()->GetActorLocation(); });
+	S.Wait(0.6f);
+	S.Check(TEXT("aunque venía caminando se queda quieto"), []() { return Player()->GetVelocity().IsNearlyZero(1.f) && FVector::Dist(Start, Player()->GetActorLocation()) < 5.f; });
+	S.Until(TEXT("termina de revisar"), 2.f, []() { return Box->IsSearched() && Screen()->GetContainerGrid()->IsVisible(); });
+	S.Wait(0.2f);
+
+	S.Do([]() { Click(CenterOf(Screen()->GetContainerGrid(), Fernet.Get())); });
+	S.Check(TEXT("un clic lo pasa a la mochila"), []() { return Bag()->Contains(Fernet.Get()) && !Box->GetInventory()->Contains(Fernet.Get()); });
+	S.Do([]() { Drag(CenterOf(Screen()->GetContainerGrid(), Battery.Get()), Screen()->GetBackpackGrid()->PointAt(FVector2D(4.f, 4.f))); });
+	S.Check(TEXT("arrastrar lo deja donde soltás"), []() { return Bag()->Contains(Battery.Get()) && Battery->Cell == FIntPoint(3, 3); });
+	S.Do([]() { Drag(CenterOf(Screen()->GetBackpackGrid(), Fernet.Get()), Screen()->GetBackpackGrid()->PointAt(FVector2D(2.f, 2.5f)), true); });
+	S.Check(TEXT("R lo gira"), []() { return Fernet->bRotated && Fernet->Cell == FIntPoint(1, 2); });
+	S.Do([]() { Drag(CenterOf(Screen()->GetBackpackGrid(), Battery.Get()), Screen()->GetBackpackGrid()->PointAt(FVector2D(6.f, -1.f))); });
+	S.Check(TEXT("soltar afuera lo tira al piso"), []() { return !Bag()->Contains(Battery.Get()) && Ground().Num() == 1 && Ground()[0]->GetItem() == Battery.Get(); });
+	S.Do([]() { if (!Ground().IsEmpty()) { Ground()[0]->PickUp(Bag()); } });
+
+	S.Do([]() { UiKey(EKeys::F); });
+	S.Wait(0.2f);
+	S.Check(TEXT("F cierra"), []() { return !Screen()->IsOpen() && !Player()->IsInputLocked(); });
+	S.Check(TEXT("avisa que quedó vacío"), []() { return Prompt() == TEXT("Cajón (vacío)"); });
+	S.Do([]() { Start = Player()->GetActorLocation(); Release(EKeys::S); Press(EKeys::S); });
+	S.Wait(0.3f);
+	S.Do([]() { Release(EKeys::S); });
+	S.Check(TEXT("y se puede volver a caminar"), []() { return FVector::Dist(Start, Player()->GetActorLocation()) > 40.f; });
+	S.Do([]() { Release(EKeys::F); Press(EKeys::Tab); Release(EKeys::Tab); });
+	S.Wait(0.1f);
+	S.Check(TEXT("Tab abre la mochila sola"), []() { return Screen()->IsOpen() && !Screen()->GetContainerGrid()->GetInventory(); });
+	S.Do([]() { UiKey(EKeys::Escape); });
+	S.Wait(0.1f);
+	S.Check(TEXT("Esc cierra"), []() { return !Screen()->IsOpen(); });
+
+	S.Do([]() { Press(EKeys::Tab); Release(EKeys::Tab); });
+	S.Wait(0.1f);
+	S.Do([]() { Player()->ReceiveDamage(1000.f); });
+	S.Wait(0.1f);
+	S.Check(TEXT("al morir perdés todo"), []() { return !Screen()->IsOpen() && Raid()->GetHud()->EndDetail->GetText().ToString().Contains(TEXT("Perdiste 2 objetos por $7.200")); });
+
+	S.Setup(BasicZombie, FarZombie, 0.f, FVector(0.f, 2500.f, 8.f), 0.f);
+	S.Do([]() { Bag()->Add(Item(TEXT("Dolares"))); });
+	S.Until(TEXT("al extraer te lo llevás"), 9.f, []() { return Raid()->GetHud()->EndDetail->GetText().ToString().Contains(TEXT("Te llevaste 1 objeto por $12.000")); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroGround, "ZonaCero.Piso", ZonaCeroTests::Flags)
+bool FZonaCeroGround::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static TStrongObjectPtr<ULootItem> Pistol;
+	static TStrongObjectPtr<ULootItem> Stack;
+	static TStrongObjectPtr<ULootItem> Loose;
+	static FVector Start;
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, Along(2200.f), 0.f);
+	S.Do([]()
+	{
+		GivePistol(3);
+		Pistol.Reset(Bag()->GetItems()[0]);
+		Press(EKeys::Tab);
+		Release(EKeys::Tab);
+	});
+	S.Wait(0.2f);
+	S.Do([]() { Click(CenterOf(Screen()->GetBackpackGrid(), Pistol.Get()), EKeys::RightMouseButton); UiKey(EKeys::Tab); });
+	S.Wait(0.1f);
+	S.Check(TEXT("clic derecho lo tira"), []() { return Bag()->GetItems().IsEmpty() && Ground().Num() == 1 && !Screen()->IsOpen(); });
+	S.Check(TEXT("tirar la pistola te deja con el caño"), []() { return Player()->GetEquipped() == Player()->GetMelee(); });
+	S.Check(TEXT("queda en el piso, adelante"), []() { const FVector At = Ground().IsEmpty() ? FVector::ZeroVector : Ground()[0]->GetActorLocation(); return FMath::IsNearlyEqual(At.Z, 8.f, 2.f) && At.X > 1250.f; });
+	S.Do([]() { if (!Ground().IsEmpty()) { LookAt(Ground()[0]->GetActorLocation() + FVector(0.f, 0.f, 5.f)); } });
+	S.Wait(0.1f);
+	S.Check(TEXT("muestra qué es"), []() { return Prompt() == TEXT("[F] Agarrar Pistola 3/7"); });
+	S.Do([]() { Press(EKeys::F); Release(EKeys::F); });
+	S.Wait(0.1f);
+	S.Check(TEXT("F lo agarra"), []() { return Bag()->GetItems().Num() == 1 && Bag()->Contains(Pistol.Get()) && Pistol->Loaded == 3 && Ground().IsEmpty() && Prompt().IsEmpty(); });
+
+	// Mochila llena: solo entran las balas que completan una pila.
+	S.Do([]()
+	{
+		Bag()->Empty();
+		Stack.Reset(Item(TEXT("Balas"), 18));
+		Loose.Reset(Item(TEXT("Balas"), 5));
+		Bag()->Add(Stack.Get());
+		while (Bag()->Add(Item(TEXT("Lata")))) {}
+		LookAt(AGroundItem::Drop(Loose.Get(), Player())->GetActorLocation() + FVector(0.f, 0.f, 5.f));
+	});
+	S.Wait(0.1f);
+	S.Do([]() { Press(EKeys::F); Release(EKeys::F); });
+	S.Wait(0.1f);
+	S.Check(TEXT("de una pila agarra lo que entra"), []() { return Stack->Amount == 20 && Loose->Amount == 3 && Ground().Num() == 1; });
+	S.Check(TEXT("avisa si no entra"), []() { return Prompt() == TEXT("Balas x3 (no entra en la mochila)"); });
+
+	S.Do([]()
+	{
+		for (AGroundItem* Each : Ground())
+		{
+			Each->Destroy();
+		}
+		Controller()->SetControlRotation(FRotator::ZeroRotator);
+	});
+	S.Wait(0.1f);
+	S.Do([]() { for (int32 Index = 0; Index < 5; ++Index) { AGroundItem::Drop(Item(TEXT("Lata")), Player()); } });
+	S.Check(TEXT("no se enciman"), []()
+	{
+		const TArray<AGroundItem*> All = Ground();
+		for (const AGroundItem* A : All)
+		{
+			for (const AGroundItem* B : All)
+			{
+				if (A != B && A->GetDistanceTo(B) < 35.f)
+				{
+					return false;
+				}
+			}
+		}
+		return All.Num() == 5;
+	});
+	S.Do([]() { Start = Player()->GetActorLocation(); Press(EKeys::W); });
+	S.Wait(1.f);
+	S.Do([]() { Release(EKeys::W); });
+	S.Check(TEXT("no estorban al caminar"), []() { return FVector::Dist(Start, Player()->GetActorLocation()) > 250.f; }, []() { return FVector::Dist(Start, Player()->GetActorLocation()); });
+
+	// Pegado a la pared interior de la Casa B (Y = -1100), mirándola.
+	S.Do([]() { PlacePlayer(FVector(1100.f, -1040.f, 8.f), West); });
+	S.Wait(0.1f);
+	S.Check(TEXT("no atraviesa la pared"), []() { return AGroundItem::Drop(Item(TEXT("Bateria")), Player())->GetActorLocation().Y > -1090.f; });
+
+	S.Do([]()
+	{
+		PlacePlayer(FVector(0.f, 2500.f, 0.f), 180.f);
+		LookAt(AGroundItem::Drop(Item(TEXT("Yerba")), Player())->GetActorLocation() + FVector(0.f, 0.f, 5.f));
+	});
+	S.Wait(0.1f);
+	S.Check(TEXT("en la salida también se agarran"), []() { return Player()->GetInteractor()->GetGroundItem() != nullptr; });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroContainers, "ZonaCero.Contenedores", ZonaCeroTests::Flags)
+bool FZonaCeroContainers::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static int32 Reached;
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, Along(2200.f), 0.f);
+	S.Check(TEXT("hay 14 contenedores"), []() { int32 Total = 0; for (ALootContainer* Each : TActorRange<ALootContainer>(World())) { ++Total; } return Total == 14; });
+	S.Do([S]()
+	{
+		Reached = 0;
+		UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World());
+		Player()->SetActorTickEnabled(false);
+		Player()->GetCharacterMovement()->DisableMovement();
+		for (ALootContainer* Each : TActorRange<ALootContainer>(World()))
+		{
+			// Buscar un lugar al que se pueda llegar caminando y desde donde se lo alcance.
+			bool bOk = false;
+			for (int32 Index = 0; Index < 16 && !bOk; ++Index)
+			{
+				const FVector Around = Each->GetActorLocation() + FVector(110.f, 0.f, 0.f).RotateAngleAxis(22.5f * Index, FVector::UpVector);
+				FNavLocation Spot;
+				if (!Navigation->ProjectPointToNavigation(Around, Spot, FVector(50.f, 50.f, 60.f)))
+				{
+					continue;
+				}
+				const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World(), FVector(0.f, -2700.f, 10.f), Spot.Location);
+				if (!Path || !Path->IsValid() || Path->IsPartial())
+				{
+					continue;
+				}
+				// La mira sale de los ojos, parado.
+				const FVector Eye = Spot.Location + FVector(0.f, 0.f, 168.f);
+				UInteractorComponent* Interactor = Player()->GetInteractor();
+				Interactor->SetWorldLocationAndRotation(Eye, (Each->GetActorLocation() + FVector(0.f, 0.f, 30.f) - Eye).Rotation());
+				Interactor->Refresh();
+				bOk = Interactor->GetContainer() == Each;
+			}
+			if (bOk) { ++Reached; }
+			else { S.Test->AddError(FString::Printf(TEXT("ZC FALLA  no se llega a %s en %s"), *Each->DisplayName.ToString(), *Each->GetActorLocation().ToCompactString())); }
+		}
+	});
+	S.Check(TEXT("se llega a todos caminando"), []() { return Reached == 14; }, []() { return float(Reached); });
+	S.Do([S]()
+	{
+		TArray<int32> Totals;
+		bool bEnough = true;
+		for (int32 Index = 0; Index < 200; ++Index)
+		{
+			int32 Total = 0;
+			for (ALootContainer* Each : TActorRange<ALootContainer>(World()))
+			{
+				Each->FillWithLoot();
+				Total += Each->GetInventory()->GetTotalValue();
+				bEnough &= Each->GetInventory()->GetItems().Num() >= Each->MinItems;
+			}
+			Totals.Add(Total);
+		}
+		Totals.Sort();
+		const FString Detail = FString::Printf(TEXT("siempre hay botín (mapa entero: mínimo %s, típico %s, máximo %s)"),
+			*FormatMoney(Totals[0]), *FormatMoney(Totals[100]), *FormatMoney(Totals.Last()));
+		if (bEnough && Totals[0] > 10000) { UE_LOG(LogTemp, Display, TEXT("ZC OK     %s"), *Detail); }
+		else { S.Test->AddError(TEXT("ZC FALLA  ") + Detail); }
+	});
+	return true;
+}
+
+#endif

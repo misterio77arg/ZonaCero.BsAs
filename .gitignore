@@ -1,0 +1,12 @@
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.slnx
+*.vcxproj*
+__pycache__/
+# Maniquíes de Epic: su licencia no permite publicarlos sueltos. Ver "Al clonar" en docs/GUIA.md
+/Content/Characters/Mannequins/
