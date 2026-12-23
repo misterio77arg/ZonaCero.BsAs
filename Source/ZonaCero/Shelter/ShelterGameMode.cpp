@@ -2,6 +2,7 @@
 #include "ZonaCero.h"
 #include "Player/Survivor.h"
 #include "Shelter/GameProfile.h"
+#include "UI/MapScreen.h"
 #include "UI/ShelterScreen.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/World.h"
@@ -10,7 +11,9 @@
 
 AShelterGameMode::AShelterGameMode()
 {
-	RaidMap = FSoftObjectPath(TEXT("/Game/Maps/Centro.Centro"));
+	FRaidMap& Downtown = RaidMaps.AddDefaulted_GetRef();
+	Downtown.Title = INVTEXT("Centro");
+	Downtown.Map = FSoftObjectPath(TEXT("/Game/Maps/Centro.Centro"));
 	SurvivorClass = ASurvivor::StaticClass();
 	ScreenClass = UShelterScreen::StaticClass();
 }
@@ -41,8 +44,26 @@ void AShelterGameMode::StartPlay()
 	}
 }
 
-void AShelterGameMode::StartRaid()
+void AShelterGameMode::ShowMaps()
 {
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PlayerController || (MapScreen && MapScreen->IsInViewport()))
+	{
+		return;
+	}
+	MapScreen = CreateWidget<UMapScreen>(PlayerController);
+	MapScreen->SetShelter(this);
+	MapScreen->AddToViewport(10); // Tapa la del depósito.
+	MapScreen->SetKeyboardFocus();
+}
+
+void AShelterGameMode::StartRaid(int32 MapIndex)
+{
+	if (!RaidMaps.IsValidIndex(MapIndex) || RaidMaps[MapIndex].Map.IsNull())
+	{
+		UE_LOG(LogZonaCero, Warning, TEXT("No hay nivel asignado en Raid Maps %d de BP_ShelterGameMode."), MapIndex);
+		return;
+	}
 	UGameProfile::Get(this)->SaveGame();
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, RaidMap);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, RaidMaps[MapIndex].Map);
 }

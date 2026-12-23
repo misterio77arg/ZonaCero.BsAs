@@ -152,8 +152,7 @@ void UShelterScreen::OnBuyAmmo()
 
 void UShelterScreen::OnStartRaid()
 {
-	StartRaidButton->SetIsEnabled(false);
-	Shelter->StartRaid();
+	Shelter->ShowMaps();
 }
 
 void UShelterScreen::OnQuit()

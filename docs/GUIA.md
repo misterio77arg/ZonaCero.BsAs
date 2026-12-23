@@ -93,6 +93,18 @@ juego cerrado se puede cambiar `money` para probar. Para empezar de cero, borrar
 aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mueve un `DA_...`, ese objeto desaparece de
 las partidas guardadas.
 
+## Elegir mapa
+**Salir a la raid** abre una imagen con un botón por mapa; al apretar uno, se carga. **Volver al refugio** o Esc: cerrarla
+(adentro del editor, Esc corta la partida). Todo se cambia en `Blueprints/BP_ShelterGameMode`, categoría *Zona Cero > Mapas*:
+
+1. Arrastrar las imágenes (PNG o JPG) al *Content Browser*, por ejemplo a una carpeta `UI`.
+2. *Map Background*: la imagen de fondo. Se ve entera, sin deformarse.
+3. *Raid Maps*: un elemento por botón. *Title* es el texto, *Image* la imagen, *Map* el nivel que carga, *Position* el lugar
+   sobre el fondo (0.5, 0.5 es el centro) y *Size* el tamaño. Con **+** se agrega otro mapa.
+4. *Compile* y *Save*.
+
+El nivel de un mapa nuevo tiene que usar como *GameMode Override* `BP_RaidGameMode` o un hijo, como `BP_RaidCentro`.
+
 ## Mapa del centro
 `Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Se sale ahí desde el refugio; también se puede abrir y jugar directo. Las piezas que
 se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
@@ -110,7 +122,6 @@ Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Centra
 | Zombies del centro | los actores `Horda_...` (carpeta `Juego/Hordas`): *Count* y *Roam Radius* |
 | Contenedores del centro | carpeta `Contenedores`; se mueven, copian o borran a mano |
 | Duración de la raid en el centro | `BP_RaidCentro` |
-| A qué mapa se sale desde el refugio | `BP_ShelterGameMode`, *Raid Map* |
 
 ## Rendimiento
 Medido en el centro con los 36 zombies, a 3840x2160, en la PC de desarrollo (Ryzen 7 3800X, RTX 5070 Ti): unos 130 cuadros

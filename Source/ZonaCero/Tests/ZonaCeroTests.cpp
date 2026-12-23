@@ -41,6 +41,7 @@
 #include "Tests/AutomationCommon.h"
 #include "UI/GridView.h"
 #include "UI/InventoryScreen.h"
+#include "UI/MapScreen.h"
 #include "UI/RaidHud.h"
 #include "UI/ShelterScreen.h"
 #include "UnrealClient.h"
@@ -282,10 +283,14 @@ namespace ZonaCeroTests
 			Wait(0.2f);
 		}
 
-		/** Aprieta "Salir a la raid" y saca las hordas. */
+		/** Aprieta "Salir a la raid", elige el primer mapa y saca las hordas. */
 		void LeaveShelter() const
 		{
-			Do([]() { Shelter()->GetScreen()->StartRaidButton->OnClicked.Broadcast(); });
+			Do([]()
+			{
+				Shelter()->GetScreen()->StartRaidButton->OnClicked.Broadcast();
+				Shelter()->GetMapScreen()->MapButtons[0]->OnClicked.Broadcast();
+			});
 			Until(TEXT("sale a la raid"), 15.f, []() { return World() && World()->HasBegunPlay() && Raid() && Player() && Raid()->GetHud(); });
 			Do([]()
 			{
@@ -1392,6 +1397,40 @@ bool FZonaCeroShelter::RunTest(const FString&)
 	S.Check(TEXT("vender todo vacía solo la mochila"), [=]() { return Money() == TEXT("$5.500") && Profile()->GetBackpack()->GetItems().IsEmpty() && InStash(Fernet.Get()) && !Shelter()->GetScreen()->SellAllButton->GetIsEnabled(); });
 	S.Do([]() { OpenTestGame(); });
 	S.Check(TEXT("se guardó solo"), []() { return Profile()->Money == 5500 && Profile()->GetStash()->GetItems().Num() == 2 && Profile()->GetBackpack()->GetItems().IsEmpty(); });
+
+	// Elegir el mapa, con imágenes del motor para ver cómo quedan.
+	auto Middle = [](UWidget* Widget) { const FGeometry& G = Widget->GetCachedGeometry(); return FVector2D(G.LocalToAbsolute(G.GetLocalSize() * 0.5f)); };
+	auto Picture = [](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/%s.png"), Name), true, false); };
+	S.Do([]() { Shelter()->GetScreen()->StartRaidButton->OnClicked.Broadcast(); });
+	S.Wait(0.3f);
+	S.Check(TEXT("aparece la pantalla de mapas, con uno"), []() { return Shelter()->GetMapScreen()->IsInViewport() && Shelter()->GetMapScreen()->MapButtons.Num() == 1; });
+	S.Check(TEXT("el botón está en el centro"), [=]()
+	{
+		return FVector2D::Distance(Middle(Shelter()->GetMapScreen()->MapButtons[0]), Middle(Shelter()->GetMapScreen())) < 2.f;
+	});
+	S.Do([=]() { Picture(TEXT("Mapas")); });
+	S.Wait(0.2f);
+	S.Do([]() { Shelter()->GetMapScreen()->BackButton->OnClicked.Broadcast(); });
+	S.Check(TEXT("se puede volver"), []() { return !Shelter()->GetMapScreen()->IsInViewport() && Shelter()->GetScreen()->IsInViewport(); });
+	S.Do([]()
+	{
+		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"));
+		Shelter()->MapBackground = Texture;
+		Shelter()->RaidMaps[0].Image = Texture;
+		FRaidMap& Other = Shelter()->RaidMaps.AddDefaulted_GetRef();
+		Other.Title = INVTEXT("Sin nivel");
+		Other.Position = FVector2D(0.2, 0.2);
+		Other.Size = FVector2D(200.0, 120.0);
+		Shelter()->GetScreen()->StartRaidButton->OnClicked.Broadcast();
+	});
+	S.Wait(0.3f);
+	S.Check(TEXT("con dos mapas hay dos botones, y el que no tiene nivel está apagado"), []()
+	{
+		const TArray<TObjectPtr<UMapButton>>& Buttons = Shelter()->GetMapScreen()->MapButtons;
+		return Buttons.Num() == 2 && Buttons[0]->GetIsEnabled() && !Buttons[1]->GetIsEnabled() && Shelter()->MapBackground;
+	});
+	S.Do([=]() { Picture(TEXT("MapasConImagen")); });
+	S.Wait(0.2f);
 	S.Do([]() { Profile()->CloseGame(); DeleteTestSave(); });
 	return true;
 }
