@@ -3,7 +3,7 @@
 #   .\Tools\Probar.ps1 Golpes,Pistola     solo esos grupos
 param(
     [string[]]$Grupos = @('Horda', 'Tipos', 'Sentidos', 'Golpes', 'Ataque', 'Pistola', 'Controles', 'Mapa', 'Raid',
-        'Inventario', 'Pantalla', 'Piso', 'Contenedores', 'Guardado', 'Refugio', 'Ciclo', 'Centro', 'Edificios', 'BotinCentro', 'ZombiesCentro', 'Fotos'),
+        'Inventario', 'Pantalla', 'Piso', 'Contenedores', 'Guardado', 'Refugio', 'Ciclo', 'Centro', 'Edificios', 'BotinCentro', 'ZombiesCentro', 'Cuerpos', 'Fotos'),
     [int]$ALaVez = 6,
     [int]$LimiteSegundos = 240
 )
@@ -26,7 +26,7 @@ while ($pendientes.Count -or $corriendo.Count) {
         $log = Join-Path $registros "$grupo.log"
         if (Test-Path $log) { Remove-Item $log }
         # La interfaz solo se actualiza si se dibuja: esos grupos dibujan en una ventana virtual.
-        $dibujo = if ($grupo -in 'Pantalla', 'Piso', 'Refugio', 'Fotos') { '-RenderOffscreen -windowed -ResX=1280 -ResY=720' } else { '-nullrhi' }
+        $dibujo = if ($grupo -in 'Pantalla', 'Piso', 'Refugio', 'Cuerpos', 'Fotos') { '-RenderOffscreen -windowed -ResX=1280 -ResY=720' } else { '-nullrhi' }
         $argumentos = "`"$proyecto`" /Game/Maps/MapaPrueba -game $dibujo -nosound -unattended -nosplash -forcelogflush -benchmark -fps=60 " +
             "-ExecCmds=`"Automation RunTests ZonaCero.$grupo; Quit`" -abslog=`"$log`""
         $proceso = Start-Process $editor $argumentos -PassThru -WindowStyle Hidden

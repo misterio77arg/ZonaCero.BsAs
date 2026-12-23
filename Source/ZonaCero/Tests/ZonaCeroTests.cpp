@@ -24,15 +24,18 @@
 #include "Loot/LootItem.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
+#include "DynamicRHI.h"
 #include "Player/FlashlightComponent.h"
 #include "Player/InteractorComponent.h"
 #include "Player/Survivor.h"
 #include "Raid/ExtractionZone.h"
 #include "Raid/RaidGameMode.h"
+#include "RenderTimer.h"
 #include "Shelter/GameProfile.h"
 #include "Shelter/ShelterGameMode.h"
 #include "Tests/AutomationCommon.h"
@@ -457,6 +460,34 @@ namespace ZonaCeroTests
 				return true;
 			});
 			Wait(0.2f);
+		}
+
+		/** Cuánto tarda cada cuadro en este momento, separado en placa de video y procesador. */
+		void Measure(const FString& Name) const
+		{
+			Enqueue([Name, Times = TArray<double>(), Last = 0.0, Gpu = 0.0, Game = 0.0, Render = 0.0]() mutable
+			{
+				const double Now = FPlatformTime::Seconds();
+				if (Last > 0.0)
+				{
+					Times.Add((Now - Last) * 1000.0);
+					Gpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+					Game += FPlatformTime::ToMilliseconds(GGameThreadTime);
+					Render += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+				}
+				Last = Now;
+				if (Times.Num() < 200)
+				{
+					return false;
+				}
+				double Total = 0.0;
+				for (const double Time : Times) { Total += Time; }
+				Times.Sort();
+				const double Count = Times.Num();
+				UE_LOG(LogTemp, Display, TEXT("ZC OK     %-28s %5.1f ms = %3.0f fps | 1%% peor %5.1f ms | placa %5.1f | juego %4.1f | dibujo %4.1f"),
+					*Name, Total / Count, 1000.0 * Count / Total, Times[int32(Count * 0.99)], Gpu / Count, Game / Count, Render / Count);
+				return true;
+			});
 		}
 
 	private:
@@ -1531,4 +1562,107 @@ bool FZonaCeroBuildings::RunTest(const FString&)
 	return true;
 }
 
+/** El cuerpo físico recién se crea al morir: tiene que caer y quedar sobre el piso, se lo esté mirando o no. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroBodies, "ZonaCero.Cuerpos", ZonaCeroTests::Flags)
+bool FZonaCeroBodies::RunTest(const FString&)
+{
+	const FScript S{ this };
+	for (const float Yaw : { East, West })
+	{
+		const FString Name = Yaw == East ? TEXT("mirándolo: ") : TEXT("de espaldas: ");
+		S.Setup(BasicZombie, Along(500.f), 0.f, Along(0.f), Yaw);
+		S.Wait(1.f);
+		S.Do([]() { Zombie->TakeHit(1000.f, FVector(0.f, 300.f, 0.f)); });
+		S.Wait(3.f);
+		S.Check(Name + TEXT("el cuerpo tiene física"), []() { return Zombie->GetMesh()->IsSimulatingPhysics(); });
+		S.Check(Name + TEXT("cayó y quedó en el piso"), []()
+		{
+			const float Head = Zombie->GetMesh()->GetSocketLocation(TEXT("head")).Z;
+			return Head > -10.f && Head < 70.f;
+		}, []() { return float(Zombie->GetMesh()->GetSocketLocation(TEXT("head")).Z); });
+		S.Check(Name + TEXT("cerca de donde murió"), []()
+		{
+			return FVector::Dist2D(Zombie->GetMesh()->GetSocketLocation(TEXT("pelvis")), Zombie->GetActorLocation()) < 300.f;
+		});
+	}
+	// Una foto de la caída, para mirarla.
+	S.Photo(TEXT("Cuerpo"), Along(100.f), East, -20.f);
+	return true;
+}
+
+/** No es una prueba de sí o no: mide. Se corre sola, con Tools/Medir.ps1. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroPerformance, "ZonaCero.Rendimiento", ZonaCeroTests::Flags)
+bool FZonaCeroPerformance::RunTest(const FString&)
+{
+	const FScript S{ this };
+	// Ajustes a comparar: "nombre:comando+comando;nombre:comando". Cada uno se suma a los anteriores.
+	FString Text;
+	FParse::Value(FCommandLine::Get(), TEXT("Ajustes="), Text);
+	TArray<FString> Variants;
+	Text.ParseIntoArray(Variants, TEXT(";"));
+	Variants.Insert(TEXT("Actual:"), 0);
+
+	S.LoadCity(true);
+	S.Do([]()
+	{
+		const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
+		UE_LOG(LogTemp, Display, TEXT("ZC OK     resolución %dx%d"), Size.X, Size.Y);
+		// Que nadie muera ni se termine la raid en el medio.
+		Player()->MaxHealth = Player()->Health = 1000000.f;
+		Press(EKeys::T);
+		Release(EKeys::T);
+	});
+	for (const FString& Variant : Variants)
+	{
+		FString Name, Commands;
+		if (!Variant.Split(TEXT(":"), &Name, &Commands))
+		{
+			continue;
+		}
+		S.Do([Commands]()
+		{
+			TArray<FString> List;
+			Commands.ParseIntoArray(List, TEXT("+"));
+			for (const FString& Each : List)
+			{
+				GEngine->Exec(World(), *Each);
+			}
+		});
+		auto Spot = [&](const TCHAR* Place, const FVector& Feet, float Yaw)
+		{
+			S.Do([=]() { PlacePlayer(Feet, Yaw); });
+			S.Wait(1.5f);
+			S.Measure(Name + TEXT(" ") + Place);
+			S.Do([Name, Place]()
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("Detalle"))) { GEngine->Exec(World(), TEXT("ProfileGPU")); }
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/Rendimiento_%s_%s.png"), *Name, Place), false, false);
+			});
+			S.Wait(0.3f);
+		};
+		Spot(TEXT("Inicio"), FVector(-11700.f, 0.f, 5.f), 0.f);
+		Spot(TEXT("Obelisco"), FVector(-3400.f, 300.f, 5.f), 0.f);
+		Spot(TEXT("Local"), FVector(3400.f, 2300.f, 12.f), -60.f);
+		// Una docena de zombies encima, con la linterna prendida y a los tiros.
+		S.Do([]()
+		{
+			GivePistol(8, 60);
+			int32 Index = 0;
+			for (AZombie* Each : TActorRange<AZombie>(World()))
+			{
+				if (Index < 12)
+				{
+					const float Angle = FMath::DegreesToRadians(-50.f + 100.f * Index / 11.f);
+					Each->SetActorLocation(FVector(-2600.f, -300.f, 100.f) + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * (Index % 2 ? 700.f : 450.f));
+					Each->Investigate(FVector(-2600.f, -300.f, 5.f));
+					++Index;
+				}
+			}
+			Press(EKeys::LeftMouseButton);
+			Release(EKeys::LeftMouseButton);
+		});
+		Spot(TEXT("Pelea"), FVector(-2600.f, -300.f, 5.f), 0.f);
+	}
+	return true;
+}
 #endif

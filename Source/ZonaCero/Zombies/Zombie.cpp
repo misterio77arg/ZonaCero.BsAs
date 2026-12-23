@@ -36,9 +36,11 @@ AZombie::AZombie()
 
 	GetCapsuleComponent()->InitCapsuleSize(30.f, 90.f);
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -90.f), FRotator(0.f, -90.f, 0.f));
-	// Los golpes y tiros se miden contra la cápsula, no contra el modelo.
-	GetMesh()->SetCollisionResponseToChannel(ECC_Weapon, ECR_Ignore);
-	GetMesh()->SetCollisionResponseToChannel(ECC_Interact, ECR_Ignore);
+	// Los golpes y tiros se miden contra la cápsula, no contra el modelo: el cuerpo no necesita física hasta que muere.
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Son muchos: el que no se ve no se anima, y el que está lejos se anima con menos cuadros.
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+	GetMesh()->bEnableUpdateRateOptimizations = true;
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Interact, ECR_Ignore);
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -49,6 +51,7 @@ AZombie::AZombie()
 	Movement->BrakingFriction = 0.f;
 	Movement->BrakingDecelerationWalking = 1200.f; // También frena los empujones.
 	Movement->MaxStepHeight = 30.f;
+	Movement->bAlwaysCheckFloor = false; // Parado, el piso no cambia.
 
 	Voice = CreateDefaultSubobject<UAudioComponent>(TEXT("Voice"));
 	Voice->SetupAttachment(GetCapsuleComponent());
@@ -223,6 +226,7 @@ void AZombie::Die(const FVector& Push)
 	USkeletalMeshComponent* Body = GetMesh();
 	if (Body->GetPhysicsAsset())
 	{
+		Body->bEnableUpdateRateOptimizations = false;
 		Body->SetCollisionProfileName(TEXT("Ragdoll"));
 		Body->SetCollisionResponseToChannel(ECC_Weapon, ECR_Ignore);
 		Body->SetCollisionResponseToChannel(ECC_Interact, ECR_Ignore);

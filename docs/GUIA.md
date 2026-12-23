@@ -93,7 +93,7 @@ juego cerrado se puede cambiar `money` para probar. Para empezar de cero, borrar
 aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mueve un `DA_...`, ese objeto desaparece de
 las partidas guardadas.
 
-## Mapa del centro (en construcción)
+## Mapa del centro
 `Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Se sale ahí desde el refugio; también se puede abrir y jugar directo. Las piezas que
 se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
 puede elegir el **Color** del auto, si el farol anda (**Lit**), y el **Text**, **Color** y **Lit** de los carteles.
@@ -112,11 +112,19 @@ Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Centra
 | Duración de la raid en el centro | `BP_RaidCentro` |
 | A qué mapa se sale desde el refugio | `BP_ShelterGameMode`, *Raid Map* |
 
-## Falta pasar
-1. Medir y ajustar el rendimiento con todo puesto.
+## Rendimiento
+Medido en el centro con los 36 zombies, a 3840x2160, en la PC de desarrollo (Ryzen 7 3800X, RTX 5070 Ti): unos 130 cuadros
+por segundo, también en plena pelea. Se mide con `Tools/Medir.ps1`; con el juego abierto, `stat unit` en la consola.
+
+- Unreal dibuja a menos resolución y agranda la imagen. Para más nitidez, `r.ScreenPercentage 67` (unos 110 a 125 por
+  segundo) o `75` (unos 95 a 120).
+- Lo que más pesa es la luz que rebota (Lumen). Sin ella son unos 170, pero cambia la iluminación:
+  `r.Lumen.DiffuseIndirect.Allow 0`. Sacar sombras no ayuda.
+- Los zombies que no se ven no se animan, y los lejanos lo hacen con menos cuadros (constructor de `Zombie.cpp`).
 
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.
+- `Tools/Medir.ps1`: cuánto tarda cada cuadro en 4K. Correrlo solo, con el editor cerrado. Con `-Ajustes` compara opciones.
 - `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
 - Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.
 - `Tools/crear_contenido.py`: creó los assets iniciales. Solo crea lo que falta; no pisa cambios.

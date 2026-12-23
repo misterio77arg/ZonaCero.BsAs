@@ -21,7 +21,7 @@ public class ZonaCero : ModuleRules
 			"SlateCore",
 			"ApplicationCore",
 			"Json",
-			"JsonUtilities"
+			"JsonUtilities", "RHI", "RenderCore"
 		});
 
 		PublicIncludePaths.Add("ZonaCero");
