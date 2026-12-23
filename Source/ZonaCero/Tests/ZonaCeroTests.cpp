@@ -1382,6 +1382,81 @@ bool FZonaCeroCityPhotos::RunTest(const FString&)
 	S.Photo(TEXT("Obelisco"), FVector(-1800.f, -1500.f, 5.f), 40.f, 30.f);
 	S.Photo(TEXT("Corrientes"), FVector(150.f, 2400.f, 5.f), 90.f, 3.f);
 	S.Photo(TEXT("SalidaNorte"), FVector(10300.f, 300.f, 5.f), -5.f, 0.f);
+	S.Photo(TEXT("Farmacia"), FVector(2900.f, 300.f, 5.f), 45.f, 12.f);
+	S.Photo(TEXT("Hotel"), FVector(5900.f, 500.f, 5.f), 40.f, 15.f);
+	S.Do([]() { Press(EKeys::T); Release(EKeys::T); });
+	S.Photo(TEXT("LocalAdentro"), FVector(3400.f, 2300.f, 12.f), -60.f, 0.f);
+	S.Photo(TEXT("HotelAdentro"), FVector(6700.f, 1650.f, 12.f), 60.f, 5.f);
+	S.Photo(TEXT("HotelPiso1"), FVector(7000.f, 2200.f, 402.f), -100.f, -5.f);
+	return true;
+}
+
+namespace ZonaCeroTests
+{
+	/** Las piezas del mapa hechas con ese Blueprint, siempre en el mismo orden. */
+	TArray<AActor*> Pieces(const TCHAR* Blueprint)
+	{
+		TArray<AActor*> All;
+		for (AActor* Each : TActorRange<AActor>(World()))
+		{
+			if (Each->GetClass()->GetName() == FString(Blueprint) + TEXT("_C"))
+			{
+				All.Add(Each);
+			}
+		}
+		All.Sort([](const AActor& A, const AActor& B) { return A.GetName() < B.GetName(); });
+		return All;
+	}
+
+	/** Punto adentro de una pieza: metros hacia el fondo, a la derecha y hacia arriba. */
+	FVector Inside(const AActor* Piece, float Back, float Right, float Up)
+	{
+		return Piece->GetActorTransform().TransformPosition(FVector(Back, Right, Up) * 100.f);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroBuildings, "ZonaCero.Edificios", ZonaCeroTests::Flags)
+bool FZonaCeroBuildings::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.LoadCity();
+	S.Check(TEXT("hay 12 locales y 2 edificios"), []() { return Pieces(TEXT("BP_Local")).Num() == 12 && Pieces(TEXT("BP_EdificioSubible")).Num() == 2; });
+	S.Check(TEXT("se llega al fondo de todos los locales"), []()
+	{
+		for (const AActor* Shop : Pieces(TEXT("BP_Local")))
+		{
+			const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World(), Player()->GetFeetLocation(), Inside(Shop, 10.f, -2.f, 0.15f));
+			if (!Path || !Path->IsValid() || Path->IsPartial())
+			{
+				UE_LOG(LogTemp, Display, TEXT("ZC sin camino a %s"), *Shop->GetActorLocation().ToCompactString());
+				return false;
+			}
+		}
+		return true;
+	});
+	S.Do([]()
+	{
+		const AActor* Shop = Pieces(TEXT("BP_Local"))[0];
+		PlacePlayer(Inside(Shop, -2.f, 0.f, 0.1f), 0.f);
+	});
+	S.Wait(0.3f);
+	S.RunTo(TEXT("se entra a un local por la puerta"), 15.f, []() { return Inside(Pieces(TEXT("BP_Local"))[0], 10.f, -2.f, 0.15f); });
+
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		auto Building = [Index]() { return Pieces(TEXT("BP_EdificioSubible"))[Index]; };
+		const FString Name = FString::Printf(TEXT("edificio %d: "), Index + 1);
+		S.Do([=]() { PlacePlayer(Inside(Building(), -2.f, 4.f, 0.1f), 0.f); });
+		S.Wait(0.3f);
+		for (const float Height : { 4.f, 8.f })
+		{
+			S.RunTo(Name + FString::Printf(TEXT("se camina hasta los %.0f m"), Height), 40.f, [=]() { return Inside(Building(), 8.f, 2.f, Height + 0.05f); });
+			S.Wait(0.2f);
+			S.Check(Name + TEXT("y se está en ese piso"), [=]() { return FMath::Abs(Player()->GetFeetLocation().Z - Height * 100.f) < 20.f; }, []() { return Player()->GetFeetLocation().Z; });
+		}
+		S.RunTo(Name + TEXT("se vuelve a la calle"), 40.f, [=]() { return Inside(Building(), -2.f, 4.f, 0.1f); });
+		S.Check(Name + TEXT("abajo"), []() { return Player()->GetFeetLocation().Z < 20.f; });
+	}
 	return true;
 }
 

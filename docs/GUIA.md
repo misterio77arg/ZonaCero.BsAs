@@ -98,19 +98,22 @@ las partidas guardadas.
 ## Mapa del centro (en construcción)
 `Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Para recorrerlo, abrirlo y jugar desde ahí. Las piezas que
 se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
-puede elegir el **Color** del auto o si el farol anda (**Lit**).
+puede elegir el **Color** del auto, si el farol anda (**Lit**), y el **Text**, **Color** y **Lit** de los carteles.
+Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Central y la Pensión.
 
 | Quiero cambiar | Dónde |
 |---|---|
 | Qué tan oscura es la noche | actor `Imagen`, *Exposure > Min/Max EV100* (los dos iguales; más alto es más oscuro) |
 | Luz de fondo y de la luna | actores `LuzDelCielo` y `Luna`, *Intensity* |
 | Luz de los faroles o del Obelisco | `BP_Farol`, `BP_Obelisco` |
+| Interior de los locales o de los edificios | `BP_Local`, `BP_EdificioSubible` |
+| Cuántas ventanas están prendidas y cuánto brillan | `Materials/M_Fachada`, *VentanasEncendidas* y *BrilloVentanas* |
+| Potencia de la linterna | `BP_Survivor`, componente `Flashlight`, *Intensity* |
 | Duración de la raid en el centro | `BP_RaidCentro` |
 
 ## Falta pasar
-1. Fachadas con ventanas y carteles, locales y edificios a los que se puede subir (hoy son volúmenes lisos).
-2. Hordas y contenedores del centro, y que el refugio salga ahí.
-3. Medir y ajustar el rendimiento con todo puesto.
+1. Hordas y contenedores del centro, y que el refugio salga ahí.
+2. Medir y ajustar el rendimiento con todo puesto.
 
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.

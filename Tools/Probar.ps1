@@ -3,7 +3,7 @@
 #   .\Tools\Probar.ps1 Golpes,Pistola     solo esos grupos
 param(
     [string[]]$Grupos = @('Horda', 'Tipos', 'Sentidos', 'Golpes', 'Ataque', 'Pistola', 'Controles', 'Mapa', 'Raid',
-        'Inventario', 'Pantalla', 'Piso', 'Contenedores', 'Guardado', 'Refugio', 'Ciclo', 'Centro', 'Fotos'),
+        'Inventario', 'Pantalla', 'Piso', 'Contenedores', 'Guardado', 'Refugio', 'Ciclo', 'Centro', 'Edificios', 'Fotos'),
     [int]$ALaVez = 6,
     [int]$LimiteSegundos = 240
 )

@@ -6,7 +6,7 @@
 UFlashlightComponent::UFlashlightComponent()
 {
 	IntensityUnits = ELightUnits::Candelas;
-	Intensity = 35.f;
+	Intensity = 250.f;
 	AttenuationRadius = 2500.f;
 	InnerConeAngle = 12.f;
 	OuterConeAngle = 32.f;
