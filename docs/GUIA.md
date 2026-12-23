@@ -94,14 +94,14 @@ aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mu
 las partidas guardadas.
 
 ## Elegir mapa
-**Salir a la raid** abre una imagen con un botón por mapa; al apretar uno, se carga. **Volver al refugio** o Esc: cerrarla
-(adentro del editor, Esc corta la partida). Todo se cambia en `Blueprints/BP_ShelterGameMode`, categoría *Zona Cero > Mapas*:
+**Salir a la raid** abre `UI/WBP_Mapas`, un Widget Blueprint: doble clic y se arma a mano en el diseñador.
 
-1. Arrastrar las imágenes (PNG o JPG) al *Content Browser*, por ejemplo a una carpeta `UI`.
-2. *Map Background*: la imagen de fondo. Se ve entera, sin deformarse.
-3. *Raid Maps*: un elemento por botón. *Title* es el texto, *Image* la imagen, *Map* el nivel que carga, *Position* el lugar
-   sobre el fondo (0.5, 0.5 es el centro) y *Size* el tamaño. Con **+** se agrega otro mapa.
-4. *Compile* y *Save*.
+- **Mover o agrandar:** arrastrar en el lienzo. En *Details* se cambian textos, imágenes y colores.
+- **Sumar textos o imágenes:** arrastrarlos desde *Palette* (*Text*, *Image*).
+- **Sumar un mapa:** arrastrar **Boton de mapa** (*Palette > Zona Cero*) y elegir el nivel en *Details > Zona Cero > Map*. No hace
+  falta conectar nada. Para el texto, soltarle un *Text* adentro.
+- **Imagen en un botón:** *Details > Style > Normal, Hovered y Pressed > Image*.
+- El botón que se llame `BackButton` vuelve al refugio. Esc también (adentro del editor, Esc corta la partida).
 
 El nivel de un mapa nuevo tiene que usar como *GameMode Override* `BP_RaidGameMode` o un hijo, como `BP_RaidCentro`.
 
@@ -136,6 +136,7 @@ por segundo, también en plena pelea. Se mide con `Tools/Medir.ps1`; con el jueg
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.
 - `Tools/Medir.ps1`: cuánto tarda cada cuadro en 4K. Correrlo solo, con el editor cerrado. Con `-Ajustes` compara opciones.
+- `Tools/crear_mapas.py`: creó `WBP_Mapas`. Si ya existe, no la toca.
 - `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
 - Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.
 - `Tools/crear_contenido.py`: creó los assets iniciales. Solo crea lo que falta; no pisa cambios.

@@ -11,9 +11,6 @@
 
 AShelterGameMode::AShelterGameMode()
 {
-	FRaidMap& Downtown = RaidMaps.AddDefaulted_GetRef();
-	Downtown.Title = INVTEXT("Centro");
-	Downtown.Map = FSoftObjectPath(TEXT("/Game/Maps/Centro.Centro"));
 	SurvivorClass = ASurvivor::StaticClass();
 	ScreenClass = UShelterScreen::StaticClass();
 }
@@ -47,23 +44,22 @@ void AShelterGameMode::StartPlay()
 void AShelterGameMode::ShowMaps()
 {
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (!MapScreenClass)
+	{
+		UE_LOG(LogZonaCero, Warning, TEXT("No se puede elegir mapa: falta asignar Map Screen Class en BP_ShelterGameMode."));
+		return;
+	}
 	if (!PlayerController || (MapScreen && MapScreen->IsInViewport()))
 	{
 		return;
 	}
-	MapScreen = CreateWidget<UMapScreen>(PlayerController);
-	MapScreen->SetShelter(this);
+	MapScreen = CreateWidget<UMapScreen>(PlayerController, MapScreenClass);
 	MapScreen->AddToViewport(10); // Tapa la del depósito.
 	MapScreen->SetKeyboardFocus();
 }
 
-void AShelterGameMode::StartRaid(int32 MapIndex)
+void AShelterGameMode::StartRaid(TSoftObjectPtr<UWorld> Map)
 {
-	if (!RaidMaps.IsValidIndex(MapIndex) || RaidMaps[MapIndex].Map.IsNull())
-	{
-		UE_LOG(LogZonaCero, Warning, TEXT("No hay nivel asignado en Raid Maps %d de BP_ShelterGameMode."), MapIndex);
-		return;
-	}
 	UGameProfile::Get(this)->SaveGame();
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, RaidMaps[MapIndex].Map);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, Map);
 }

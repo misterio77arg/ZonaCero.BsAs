@@ -5,61 +5,50 @@
 #include "Components/Button.h"
 #include "MapScreen.generated.h"
 
-class AShelterGameMode;
-class UCanvasPanel;
-class UTextBlock;
-struct FRaidMap;
-
-/** Botón de un mapa: recuerda cuál es y se lo avisa al refugio. */
-UCLASS()
+/**
+ * Botón que sale a una raid. Está en la paleta del editor de widgets, en "Zona Cero": se arrastra a la pantalla
+ * y en Details se elige Map. Adentro se le puede poner un texto o una imagen, como a cualquier botón.
+ */
+UCLASS(meta = (DisplayName = "Boton de mapa"))
 class ZONACERO_API UMapButton : public UButton
 {
 	GENERATED_BODY()
 
 public:
-	void Setup(AShelterGameMode* NewShelter, int32 NewIndex);
+	/** Nivel que se carga al apretarlo. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zona Cero")
+	TSoftObjectPtr<UWorld> Map;
+
+#if WITH_EDITOR
+	virtual const FText GetPaletteCategory() override;
+#endif
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
 	UFUNCTION()
 	void OnPressedMap();
-
-	UPROPERTY(Transient)
-	TObjectPtr<AShelterGameMode> Shelter;
-
-	int32 Index = INDEX_NONE;
 };
 
 /**
- * Elegir el mapa antes de salir: una imagen de fondo con un botón por mapa. Al apretar uno, se carga.
- * Qué muestra se cambia en BP_ShelterGameMode: Map Background y Raid Maps.
+ * Pantalla para elegir el mapa antes de salir. Qué se ve se arma en WBP_Mapas, con el editor de widgets.
  */
-UCLASS()
+UCLASS(Abstract)
 class ZONACERO_API UMapScreen : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	/** Arma el fondo y los botones con lo que dice el refugio. Llamar una vez, antes de mostrarla. */
-	void SetShelter(AShelterGameMode* Shelter);
-
-	UPROPERTY(Transient, BlueprintReadOnly, Category = "Zona Cero")
-	TArray<TObjectPtr<UMapButton>> MapButtons;
-
-	UPROPERTY(Transient, BlueprintReadOnly, Category = "Zona Cero")
+	/** Si en el diseño hay un botón que se llame así, vuelve al depósito. */
+	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> BackButton;
+
+	/** Vuelve al depósito. */
+	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
+	void Close();
 
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
-
-private:
-	UMapButton* MakeMapButton(const FRaidMap& Map);
-	UTextBlock* MakeText(int32 Size, const FText& Content);
-
-	/** Vuelve al depósito. */
-	UFUNCTION()
-	void Close();
-
-	UPROPERTY(Transient)
-	TObjectPtr<UCanvasPanel> Root;
 };
