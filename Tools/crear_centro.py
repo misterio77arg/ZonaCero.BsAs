@@ -430,6 +430,33 @@ FAROLES = {
     "CorrientesEsteSur": ((42, 1), (67, 1), (92, 0), (117, 1)),
 }
 
+# Nombre: x, y, z, cuántos zombies y hasta dónde deambulan (metros). Son 36 en total.
+HORDAS = {
+    "Obelisco": (12, .1, -13, 5, 20), "AvenidaNorte": (-6, .1, -62, 4, 22), "SalidaNorte": (5, .1, -98, 4, 16),
+    "AvenidaSur": (5, .1, 52, 4, 20), "CorrientesEste": (52, .1, 3, 4, 22), "FondoEste": (98, .1, 2, 4, 20),
+    "CorrientesOeste": (-52, .1, 3, 4, 22), "SalidaOeste": (-94, .1, -2, 3, 16),
+    "Hotel": (20, .1, -68, 2, 8), "Pension": (-52, .1, 16, 2, 8),
+}
+
+# x, y, z y giro (yaw). El frente del contenedor mira hacia donde apunta el giro.
+CONTENEDORES = {
+    "Heladera": (
+        (25.2, 0.1, -33.8, -90), (15.2, 4, -63.1, 0), (25.2, 0.1, -113.8, -90), (-25.2, 0.1, -50.2, 90),
+        (50.2, 0.1, -21.2, 180), (33.8, 0.1, 21.2, 0), (-60.9, 4, 11.2, 90), (-90.2, 0.1, 21.2, 0)),
+    "Cajon": (
+        (25.2, 0.1, -40, -90), (19, 4, -81.2, 180), (16.5, 8, -81.2, 180), (25.2, 0.1, -120, -90),
+        (-25.2, 0.1, -44, 90), (25.2, 0.1, 44, -90), (25.2, 0.1, 110.2, -90), (-25.2, 0.1, 40, 90),
+        (-25.2, 0.1, 93.8, 90), (-25.2, 0.1, 100, 90), (44, 0.1, -21.2, 180), (90.2, 0.1, -21.2, 180),
+        (84, 0.1, -21.2, 180), (40, 0.1, 21.2, 0), (-73.8, 0.1, -21.2, 180), (-42.8, 4, 15, -90),
+        (-42.8, 8, 12.5, -90), (-84, 0.1, 21.2, 0)),
+    "Mochila": (
+        (16, 0.1, -80.5, 180), (25.2, 0.1, 104, -90), (-80, 0.1, -21.2, 180), (-43.5, 0.1, 12, -90),
+        (5.5, 0, -36, -40), (1.5, 0, -47, 70), (12, 0.08, -104, 160), (6, 0, 82, -130),
+        (110, 0.08, 7.5, -20), (-64, 0, 2.6, -75), (5, 0.08, 5, -45)),
+    "CajaFuerte": (
+        (22, 8, -81, 180), (25.2, 0.1, 50.2, -90), (-25.2, 0.1, 33.8, 90), (-43, 8, 18, -90)),
+}
+
 
 def lugar(cuadra, distancia, avenida, corrientes):
     """Punto (x, z) de una cuadra a esa distancia del Obelisco y apartado del eje de la calle."""
@@ -581,24 +608,45 @@ def guardar():
     niveles.save_current_level()
 
 
-def poner_fachadas():
-    """El mapa del primer paso tenía volúmenes lisos: los cambia por los edificios, una sola vez."""
-    niveles.load_level(MAPA)
-    todos = c.actores.get_all_level_actors()
-    if any(isinstance(a, unreal.ShopSign) for a in todos):
-        return
+def poner_raid():
+    for nombre, (x, y, z, cantidad, radio) in HORDAS.items():
+        horda = agregar(c.BP_HORDA, "Horda_" + nombre, "Juego/Hordas", punto(x, y, z))
+        poner(horda, count=cantidad, roam_radius=radio * 100)
+    clases = {"Heladera": c.BP_HELADERA, "Cajon": c.BP_CAJON, "Mochila": c.BP_MOCHILA, "CajaFuerte": c.BP_CAJA_FUERTE}
+    for tipo, lugares in CONTENEDORES.items():
+        for i, (x, y, z, yaw) in enumerate(lugares, 1):
+            agregar(clases[tipo], "%s%d" % (tipo, i), "Contenedores", punto(x, y, z), giro(yaw))
+
+
+def poner_fachadas(todos):
+    """El mapa del primer paso tenía volúmenes lisos: los cambia por los edificios."""
     for actor in todos:
         if str(actor.get_folder_path()).startswith("Mapa/Edificios"):
             c.actores.destroy_actor(actor)
         elif actor.get_actor_label().startswith("Fondo"):
             actor.static_mesh_component.set_material(0, FACHADA)
     armar_edificios()
-    guardar()
-    unreal.log("ZC edificios agregados a " + MAPA)
+
+
+def completar():
+    """Suma lo que le falte a un mapa hecho en un paso anterior. Lo demás no se toca."""
+    niveles.load_level(MAPA)
+    todos = c.actores.get_all_level_actors()
+
+    def hay(clase):
+        return any(isinstance(a, clase) for a in todos)
+    faltan_fachadas, falta_raid = not hay(unreal.ShopSign), not hay(unreal.Horde) and not hay(unreal.LootContainer)
+    if faltan_fachadas:
+        poner_fachadas(todos)
+    if falta_raid:
+        poner_raid()
+    if faltan_fachadas or falta_raid:
+        guardar()
+        unreal.log("ZC completado " + MAPA)
 
 
 if lib.does_asset_exist(MAPA):
-    poner_fachadas()
+    completar()
 else:
     niveles.new_level(MAPA)
     armar_calles()
@@ -607,6 +655,7 @@ else:
     poner_piezas()
     armar_noche()
     poner_juego()
+    poner_raid()
     mundo = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     mundo.get_world_settings().set_editor_property("default_game_mode", BP_RAID)
     guardar()

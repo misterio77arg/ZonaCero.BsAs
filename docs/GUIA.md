@@ -87,8 +87,6 @@ contenedores donde pueda aparecer. Para un contenedor nuevo: duplicar `BP_Cajon`
 ## Provisorio
 - Los zombies son el maniquí de Epic teñido; armas, casas, autos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
 
-- Desde el refugio se sale a `MapaPrueba` hasta que esté el centro.
-
 ## Partida guardada
 Está en `Saved/SaveGames/partida.json` y se escribe con cada cambio en el refugio y al terminar la raid. Es texto: con el
 juego cerrado se puede cambiar `money` para probar. Para empezar de cero, borrar el archivo. Si está dañado, el juego lo
@@ -96,7 +94,7 @@ aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mu
 las partidas guardadas.
 
 ## Mapa del centro (en construcción)
-`Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Para recorrerlo, abrirlo y jugar desde ahí. Las piezas que
+`Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Se sale ahí desde el refugio; también se puede abrir y jugar directo. Las piezas que
 se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
 puede elegir el **Color** del auto, si el farol anda (**Lit**), y el **Text**, **Color** y **Lit** de los carteles.
 Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Central y la Pensión.
@@ -109,11 +107,13 @@ Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Centra
 | Interior de los locales o de los edificios | `BP_Local`, `BP_EdificioSubible` |
 | Cuántas ventanas están prendidas y cuánto brillan | `Materials/M_Fachada`, *VentanasEncendidas* y *BrilloVentanas* |
 | Potencia de la linterna | `BP_Survivor`, componente `Flashlight`, *Intensity* |
+| Zombies del centro | los actores `Horda_...` (carpeta `Juego/Hordas`): *Count* y *Roam Radius* |
+| Contenedores del centro | carpeta `Contenedores`; se mueven, copian o borran a mano |
 | Duración de la raid en el centro | `BP_RaidCentro` |
+| A qué mapa se sale desde el refugio | `BP_ShelterGameMode`, *Raid Map* |
 
 ## Falta pasar
-1. Hordas y contenedores del centro, y que el refugio salga ahí.
-2. Medir y ajustar el rendimiento con todo puesto.
+1. Medir y ajustar el rendimiento con todo puesto.
 
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.

@@ -360,8 +360,8 @@ namespace ZonaCeroTests
 			}
 		}
 
-		/** El centro, sin hordas y con la navegación lista. */
-		void LoadCity() const
+		/** El centro con la navegación lista; sin hordas, salvo que se pidan. */
+		void LoadCity(bool bWithHordes = false) const
 		{
 			static TWeakObjectPtr<UWorld> Previous;
 			Do([]()
@@ -369,19 +369,22 @@ namespace ZonaCeroTests
 				Previous = World();
 				GEngine->Exec(World(), TEXT("Open /Game/Maps/Centro"));
 			});
-			Until(TEXT("carga el centro con la navegación"), 120.f, []()
+			Until(TEXT("carga el centro con la navegación"), 120.f, [bWithHordes]()
 			{
 				if (!World() || World() == Previous.Get() || !World()->HasBegunPlay() || !World()->GetMapName().EndsWith(TEXT("Centro")) || !Raid() || !Player())
 				{
 					return false;
 				}
-				for (AHorde* Horde : TActorRange<AHorde>(World()))
+				if (!bWithHordes)
 				{
-					Horde->Destroy();
-				}
-				for (AZombie* Each : TActorRange<AZombie>(World()))
-				{
-					Each->Destroy();
+					for (AHorde* Horde : TActorRange<AHorde>(World()))
+					{
+						Horde->Destroy();
+					}
+					for (AZombie* Each : TActorRange<AZombie>(World()))
+					{
+						Each->Destroy();
+					}
 				}
 				const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World());
 				FNavLocation Point;
@@ -1104,14 +1107,12 @@ bool FZonaCeroGround::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroContainers, "ZonaCero.Contenedores", ZonaCeroTests::Flags)
-bool FZonaCeroContainers::RunTest(const FString&)
+/** Revisa que a todos los contenedores del mapa abierto se llegue caminando desde From, y que traigan botín. */
+static void CheckContainers(const FScript& S, int32 Expected, const FVector& From)
 {
-	const FScript S{ this };
 	static int32 Reached;
-	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, Along(2200.f), 0.f);
-	S.Check(TEXT("hay 14 contenedores"), []() { int32 Total = 0; for (ALootContainer* Each : TActorRange<ALootContainer>(World())) { ++Total; } return Total == 14; });
-	S.Do([S]()
+	S.Check(FString::Printf(TEXT("hay %d contenedores"), Expected), [Expected]() { int32 Total = 0; for (ALootContainer* Each : TActorRange<ALootContainer>(World())) { ++Total; } return Total == Expected; });
+	S.Do([S, From]()
 	{
 		Reached = 0;
 		UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World());
@@ -1129,7 +1130,7 @@ bool FZonaCeroContainers::RunTest(const FString&)
 				{
 					continue;
 				}
-				const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World(), FVector(0.f, -2700.f, 10.f), Spot.Location);
+				const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World(), From, Spot.Location);
 				if (!Path || !Path->IsValid() || Path->IsPartial())
 				{
 					continue;
@@ -1145,7 +1146,7 @@ bool FZonaCeroContainers::RunTest(const FString&)
 			else { S.Test->AddError(FString::Printf(TEXT("ZC FALLA  no se llega a %s en %s"), *Each->DisplayName.ToString(), *Each->GetActorLocation().ToCompactString())); }
 		}
 	});
-	S.Check(TEXT("se llega a todos caminando"), []() { return Reached == 14; }, []() { return float(Reached); });
+	S.Check(TEXT("se llega a todos caminando"), [Expected]() { return Reached == Expected; }, []() { return float(Reached); });
 	S.Do([S]()
 	{
 		TArray<int32> Totals;
@@ -1166,6 +1167,69 @@ bool FZonaCeroContainers::RunTest(const FString&)
 			*FormatMoney(Totals[0]), *FormatMoney(Totals[100]), *FormatMoney(Totals.Last()));
 		if (bEnough && Totals[0] > 10000) { UE_LOG(LogTemp, Display, TEXT("ZC OK     %s"), *Detail); }
 		else { S.Test->AddError(TEXT("ZC FALLA  ") + Detail); }
+	});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroContainers, "ZonaCero.Contenedores", ZonaCeroTests::Flags)
+bool FZonaCeroContainers::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, Along(2200.f), 0.f);
+	CheckContainers(S, 14, FVector(0.f, -2700.f, 10.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroCityLoot, "ZonaCero.BotinCentro", ZonaCeroTests::Flags)
+bool FZonaCeroCityLoot::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.LoadCity();
+	CheckContainers(S, 41, FVector(-11700.f, 0.f, 5.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroCityHordes, "ZonaCero.ZombiesCentro", ZonaCeroTests::Flags)
+bool FZonaCeroCityHordes::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static TArray<TWeakObjectPtr<AZombie>> All;
+	static TArray<FVector> Starts;
+	S.LoadCity(true);
+	S.Wait(0.5f);
+	S.Do([]()
+	{
+		All.Reset();
+		Starts.Reset();
+		for (AZombie* Each : TActorRange<AZombie>(World()))
+		{
+			All.Add(Each);
+			Starts.Add(Each->GetActorLocation());
+		}
+	});
+	S.Check(TEXT("son 36 zombies"), []() { return All.Num() == 36; }, []() { return float(All.Num()); });
+	S.Check(TEXT("nacen lejos del jugador"), []() { return !All.ContainsByPredicate([](const TWeakObjectPtr<AZombie>& Each) { return Each->GetDistanceTo(Player()) < 3000.f; }); });
+	S.Do([]()
+	{
+		Player()->GetCharacterMovement()->DisableMovement();
+		PlacePlayer(FVector(0.f, 0.f, 9000.f), 0.f);
+	});
+	S.Wait(45.f);
+	S.Check(TEXT("deambulan"), []()
+	{
+		int32 Moved = 0;
+		for (int32 Index = 0; Index < All.Num(); ++Index)
+		{
+			Moved += All[Index].IsValid() && FVector::Dist(All[Index]->GetActorLocation(), Starts[Index]) > 100.f;
+		}
+		return Moved >= 24;
+	});
+	S.Check(TEXT("siguen adentro del mapa"), []()
+	{
+		return !All.ContainsByPredicate([](const TWeakObjectPtr<AZombie>& Each)
+		{
+			const FVector Feet = Each.IsValid() ? Each->GetFeetLocation() : FVector(0.f, 0.f, -1000.f);
+			return Feet.Z < -10.f || Feet.Z > 850.f || FMath::Abs(Feet.X) > 12200.f || FMath::Abs(Feet.Y) > 12200.f;
+		});
 	});
 	return true;
 }
@@ -1316,13 +1380,15 @@ bool FZonaCeroCycle::RunTest(const FString&)
 	});
 	S.EnterShelter();
 	S.LeaveShelter();
+	S.Check(TEXT("se sale al centro"), []() { return World()->GetMapName().EndsWith(TEXT("Centro")) && Raid()->DurationSeconds == 600.f; });
 	S.Check(TEXT("entrás con tu mochila"), []() { return Bag()->GetItems().Num() == 2; });
 	S.Do([]() { Player()->Equip(Player()->GetFirearm()); });
 	S.Check(TEXT("y con la pistola cargada"), []() { return Player()->GetEquipped() == Player()->GetFirearm() && Player()->GetFirearm()->GetLoaded() == 3; });
 	S.Do([]()
 	{
 		Bag()->Add(Item(TEXT("Dolares")));
-		PlacePlayer(FVector(0.f, 2500.f, 8.f), 0.f);
+		const FVector Exit = Raid()->GetZones()[0]->GetActorLocation();
+		PlacePlayer(FVector(Exit.X, Exit.Y, 8.f), 0.f);
 	});
 	S.Until(TEXT("extrae"), 9.f, []() { return Raid()->Result == ERaidResult::Extracted; });
 	S.Check(TEXT("el botón dice volver al refugio"), []() { return Raid()->GetHud()->RestartLabel->GetText().ToString().Contains(TEXT("Volver al refugio")); });
@@ -1388,6 +1454,11 @@ bool FZonaCeroCityPhotos::RunTest(const FString&)
 	S.Photo(TEXT("LocalAdentro"), FVector(3400.f, 2300.f, 12.f), -60.f, 0.f);
 	S.Photo(TEXT("HotelAdentro"), FVector(6700.f, 1650.f, 12.f), 60.f, 5.f);
 	S.Photo(TEXT("HotelPiso1"), FVector(7000.f, 2200.f, 402.f), -100.f, -5.f);
+	S.Photo(TEXT("Botin"), FVector(3700.f, 1900.f, 12.f), 90.f, -10.f);
+	// Con los 36 zombies, para comparar cuánto tarda cada cuadro.
+	S.LoadCity(true);
+	S.Photo(TEXT("InicioConZombies"), FVector(-11700.f, 0.f, 5.f), 0.f, 0.f);
+	S.Photo(TEXT("ObeliscoConZombies"), FVector(-1200.f, 1000.f, 5.f), 5.f, 0.f);
 	return true;
 }
 

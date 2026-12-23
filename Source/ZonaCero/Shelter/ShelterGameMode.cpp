@@ -10,7 +10,7 @@
 
 AShelterGameMode::AShelterGameMode()
 {
-	RaidMap = FSoftObjectPath(TEXT("/Game/Maps/MapaPrueba.MapaPrueba"));
+	RaidMap = FSoftObjectPath(TEXT("/Game/Maps/Centro.Centro"));
 	SurvivorClass = ASurvivor::StaticClass();
 	ScreenClass = UShelterScreen::StaticClass();
 }
