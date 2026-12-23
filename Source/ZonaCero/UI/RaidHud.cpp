@@ -153,9 +153,8 @@ void URaidHud::BuildDefaultLayout()
 	AddRow(EndDetail);
 
 	RestartButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("RestartButton"));
-	UTextBlock* Label = MakeText(TEXT("RestartLabel"), 20, ETextJustify::Center);
-	Label->SetText(INVTEXT("  Jugar de nuevo  "));
-	RestartButton->SetContent(Label);
+	RestartLabel = MakeText(TEXT("RestartLabel"), 20, ETextJustify::Center);
+	RestartButton->SetContent(RestartLabel);
 	AddRow(RestartButton);
 }
 
@@ -163,6 +162,7 @@ void URaidHud::SetRaid(ARaidGameMode* NewRaid)
 {
 	Raid = NewRaid;
 	Raid->OnRaidEnded.AddDynamic(this, &URaidHud::OnRaidEnded);
+	SetTextIfAny(RestartLabel, Raid->CameFromShelter() ? INVTEXT("  Volver al refugio  ") : INVTEXT("  Jugar de nuevo  "));
 	Raid->GetSurvivor()->OnDamaged.AddDynamic(this, &URaidHud::OnDamaged);
 
 	TArray<FString> Names;
@@ -320,6 +320,6 @@ void URaidHud::OnRestartClicked()
 {
 	if (Raid)
 	{
-		Raid->RestartRaid();
+		Raid->LeaveRaid();
 	}
 }

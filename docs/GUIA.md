@@ -3,7 +3,9 @@
 Versión en Unreal del prototipo de Godot (`D:\Code\SirenaNegra`, que queda intacto).
 
 ## Abrir y jugar
-Doble clic en `ZonaCero.uproject`. Se abre `Maps/MapaPrueba`; **Alt+P** juega y **Esc** corta.
+Doble clic en `ZonaCero.uproject`. Se abre `Maps/Refugio` (un mapa vacío: el refugio es una pantalla); **Alt+P** juega
+y **Esc** corta. Para ajustar cosas rápido, abrir `Maps/MapaPrueba` y jugar desde ahí: se entra con la mochila vacía y
+la partida guardada no se toca.
 Si pregunta por recompilar el módulo `ZonaCero`, decir que sí.
 
 | Tecla | Acción | Tecla | Acción |
@@ -14,6 +16,10 @@ Si pregunta por recompilar el módulo `ZonaCero`, decir que sí.
 | Espacio | saltar | T | linterna |
 | Q / E | inclinarse | F | revisar o agarrar |
 | Tab | mochila | | |
+
+**Refugio.** Clic: pasar entre depósito y mochila. Clic derecho: vender. Arrastrar: acomodar. **R** al arrastrar: girar.
+Lo que queda en la mochila va a la raid. Si extraés, la conservás; si morís o se acaba el tiempo, la perdés. El depósito y
+la plata no se pierden nunca. Si se corta el juego a mitad de una raid, volvés con lo que llevabas al entrar.
 
 Objetivo: cruzar la calle y quedarse 7 segundos junto al remís, antes de los 5 minutos.
 
@@ -37,6 +43,7 @@ panel **Class Defaults**, categoría **Zona Cero**.
 | Tamaño, precio y frecuencia de un objeto; balas del cargador | los `DA_...` de `Content/Items` |
 | Qué trae un contenedor, cuánto y cuánto se tarda en revisar | `BP_Cajon`, `BP_Heladera`, `BP_CajaFuerte`, `BP_Mochila` |
 | Casillas de la mochila del jugador | `BP_Survivor`, `Backpack Size` |
+| Tamaño del depósito, precio y cantidad de balas, mapa al que se sale | `BP_ShelterGameMode` |
 | Duración de la raid | `BP_RaidGameMode` |
 | Nombre y segundos de la salida | el actor `Salida_Remis` del mapa |
 | Teclas | `Input/IMC_ZonaCero` |
@@ -72,16 +79,24 @@ contenedores donde pueda aparecer. Para un contenedor nuevo: duplicar `BP_Cajon`
 | `item_data.gd`, `loot_item.gd`, `grid_inventory.gd` | `Loot/ItemData`, `Loot/LootItem`, `Loot/GridInventory` |
 | `loot_container.gd`, `ground_item.gd` | `Loot/LootContainer`, `Loot/GroundItem` |
 | `interactor.gd` | `Player/InteractorComponent` |
-| `inventory_ui.gd`, `item_dragger.gd` | `UI/InventoryScreen` |
+| `inventory_ui.gd`, `item_dragger.gd` | `UI/InventoryScreen`, `UI/GridScreen` (base con el arrastre) |
 | `grid_view.gd` | `UI/GridView` |
+| `profile.gd` | `Shelter/GameProfile` |
+| `shelter.gd` | `Shelter/ShelterGameMode`, `UI/ShelterScreen` |
 
 ## Provisorio
-- La mochila empieza vacía en cada raid: conservar lo extraído llega con el refugio y la partida guardada.
 - Los zombies son el maniquí de Epic teñido; armas, casas, autos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
 
+- Desde el refugio se sale a `MapaPrueba` hasta que esté el centro.
+
+## Partida guardada
+Está en `Saved/SaveGames/partida.json` y se escribe con cada cambio en el refugio y al terminar la raid. Es texto: con el
+juego cerrado se puede cambiar `money` para probar. Para empezar de cero, borrar el archivo. Si está dañado, el juego lo
+aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mueve un `DA_...`, ese objeto desaparece de
+las partidas guardadas.
+
 ## Falta pasar
-1. Refugio, venta, compra de balas y partida guardada.
-2. Mapa del centro con el Obelisco.
+1. Mapa del centro con el Obelisco.
 
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.

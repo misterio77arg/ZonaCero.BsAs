@@ -4,6 +4,7 @@
 #include "Loot/GroundItem.h"
 #include "Player/FlashlightComponent.h"
 #include "Player/InteractorComponent.h"
+#include "Shelter/GameProfile.h"
 #include "Weapons/FirearmComponent.h"
 #include "Weapons/MeleeWeaponComponent.h"
 #include "Camera/CameraComponent.h"
@@ -111,7 +112,9 @@ ASurvivor::ASurvivor()
 void ASurvivor::BeginPlay()
 {
 	Super::BeginPlay();
-	Backpack = UGridInventory::Create(this, BackpackSize);
+	// Viniendo del refugio se entra con la mochila de la partida; en un mapa suelto, con una vacía.
+	const UGameProfile* Profile = UGameProfile::Get(this);
+	Backpack = Profile && Profile->IsOpen() ? Profile->GetBackpack() : UGridInventory::Create(this, BackpackSize);
 	Backpack->OnChanged.AddDynamic(this, &ASurvivor::OnBackpackChanged);
 	Health = MaxHealth;
 	Stamina = MaxStamina;

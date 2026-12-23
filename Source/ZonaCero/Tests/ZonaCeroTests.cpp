@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Loot/GridInventory.h"
 #include "Loot/GroundItem.h"
@@ -23,6 +24,8 @@
 #include "Loot/LootItem.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "Player/FlashlightComponent.h"
@@ -30,10 +33,14 @@
 #include "Player/Survivor.h"
 #include "Raid/ExtractionZone.h"
 #include "Raid/RaidGameMode.h"
+#include "Shelter/GameProfile.h"
+#include "Shelter/ShelterGameMode.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/GridView.h"
 #include "UI/InventoryScreen.h"
 #include "UI/RaidHud.h"
+#include "UI/ShelterScreen.h"
+#include "UnrealClient.h"
 #include "Weapons/FirearmComponent.h"
 #include "Weapons/MeleeWeaponComponent.h"
 #include "Zombies/Horde.h"
@@ -80,6 +87,19 @@ namespace ZonaCeroTests
 	UGridInventory* Grid(int32 Width, int32 Height) { return UGridInventory::Create(GetTransientPackage(), FIntPoint(Width, Height)); }
 	UGridInventory* Bag() { return Player()->GetBackpack(); }
 	UInventoryScreen* Screen() { return Raid()->GetInventoryScreen(); }
+	AShelterGameMode* Shelter() { return World()->GetAuthGameMode<AShelterGameMode>(); }
+	UGameProfile* Profile() { return UGameProfile::Get(World()); }
+	UUserWidget* TopScreen() { return Shelter() ? static_cast<UUserWidget*>(Shelter()->GetScreen()) : Screen(); }
+
+	// Las pruebas usan un archivo propio: la partida real no se toca.
+	FString TestSave() { return FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/Partida_%u/partida.json"), FPlatformProcess::GetCurrentProcessId()); }
+	void OpenTestGame() { Profile()->OpenGame(TestSave(), FIntPoint(10, 8), FIntPoint(5, 5)); }
+	void DeleteTestSave()
+	{
+		// La carpeta es solo de esta prueba; así también se ve que guardar la crea si falta.
+		IFileManager::Get().DeleteDirectory(*FPaths::GetPath(TestSave()), false, true);
+	}
+
 	FString Prompt() { return Raid()->GetHud()->Prompt->GetText().ToString(); }
 
 	/** Mochila con la pistola (y balas sueltas) y nada más; la deja en la mano. */
@@ -135,7 +155,7 @@ namespace ZonaCeroTests
 		}
 		else
 		{
-			const TSharedRef<SWidget> Widget = Screen()->TakeWidget();
+			const TSharedRef<SWidget> Widget = TopScreen()->TakeWidget();
 			Widget->OnMouseMove(Widget->GetCachedGeometry(), Event);
 		}
 	}
@@ -154,7 +174,7 @@ namespace ZonaCeroTests
 			}
 			return;
 		}
-		const TSharedRef<SWidget> Widget = Screen()->TakeWidget();
+		const TSharedRef<SWidget> Widget = TopScreen()->TakeWidget();
 		if (bDown)
 		{
 			Widget->OnMouseButtonDown(Widget->GetCachedGeometry(), Event);
@@ -245,6 +265,37 @@ namespace ZonaCeroTests
 				}
 				return false;
 			});
+		}
+
+		void EnterShelter() const
+		{
+			Do([]() { GEngine->Exec(World(), TEXT("Open /Game/Maps/Refugio")); });
+			WaitForShelter();
+		}
+
+		void WaitForShelter() const
+		{
+			Until(TEXT("carga el refugio"), 15.f, []() { return World() && World()->HasBegunPlay() && Shelter() && Shelter()->GetScreen(); });
+			Wait(0.2f);
+		}
+
+		/** Aprieta "Salir a la raid" y saca las hordas. */
+		void LeaveShelter() const
+		{
+			Do([]() { Shelter()->GetScreen()->StartRaidButton->OnClicked.Broadcast(); });
+			Until(TEXT("sale a la raid"), 15.f, []() { return World() && World()->HasBegunPlay() && Raid() && Player() && Raid()->GetHud(); });
+			Do([]()
+			{
+				for (AHorde* Horde : TActorRange<AHorde>(World()))
+				{
+					Horde->Destroy();
+				}
+				for (AZombie* Each : TActorRange<AZombie>(World()))
+				{
+					Each->Destroy();
+				}
+			});
+			Wait(0.1f);
 		}
 
 		void LoadMap() const
@@ -1020,6 +1071,189 @@ bool FZonaCeroContainers::RunTest(const FString&)
 		if (bEnough && Totals[0] > 10000) { UE_LOG(LogTemp, Display, TEXT("ZC OK     %s"), *Detail); }
 		else { S.Test->AddError(TEXT("ZC FALLA  ") + Detail); }
 	});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroSave, "ZonaCero.Guardado", ZonaCeroTests::Flags)
+bool FZonaCeroSave::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Do([S]()
+	{
+		auto Check = [S](const TCHAR* What, bool bOk)
+		{
+			if (bOk) { UE_LOG(LogTemp, Display, TEXT("ZC OK     %s"), What); }
+			else { S.Test->AddError(FString(TEXT("ZC FALLA  ")) + What); }
+		};
+		IFileManager& Files = IFileManager::Get();
+		DeleteTestSave();
+		UGameProfile* Game = Profile();
+		Check(TEXT("en un mapa suelto no hay partida abierta"), !Game->IsOpen() && !Game->SaveGame());
+		OpenTestGame();
+		Check(TEXT("la partida nueva empieza vacía"), Game->Money == 0 && Game->GetStash()->GetItems().IsEmpty() && Game->GetBackpack()->GetItems().IsEmpty());
+
+		ULootItem* Radio = Item(TEXT("Radio")); // 2x1
+		Game->Money = 1234567;
+		Game->GetStash()->Add(Item(TEXT("Bateria")));
+		Game->GetStash()->Add(Radio);
+		Game->GetStash()->Move(Radio, Game->GetStash(), FIntPoint(9, 6), true);
+		Game->GetBackpack()->Add(Item(TEXT("Pistola"), 1, 4));
+		Game->GetBackpack()->Add(Item(TEXT("Balas"), 13));
+		// La segunda vez el archivo ya existe y hay que reemplazarlo.
+		Check(TEXT("guarda dos veces seguidas"), Game->SaveGame() && Game->SaveGame() && !Files.FileExists(*(TestSave() + TEXT(".tmp"))));
+		OpenTestGame();
+		Check(TEXT("vuelve la plata"), Game->Money == 1234567);
+		Check(TEXT("vuelve el depósito"), Game->GetStash()->GetItems().Num() == 2 && Game->GetStash()->GetTotalValue() == 7800);
+		const ULootItem* Loaded = Game->GetStash()->ItemAt(FIntPoint(9, 7));
+		Check(TEXT("cada cosa en su lugar"), Loaded && Loaded->Data == Radio->Data && Loaded->bRotated && Loaded->Cell == FIntPoint(9, 6));
+		const ULootItem* Gun = Game->GetBackpack()->First(Data(TEXT("Pistola")));
+		Check(TEXT("vuelve la mochila con las balas"), Gun && Gun->Loaded == 4 && Game->GetBackpack()->Count(Data(TEXT("Balas"))) == 13);
+
+		Files.Move(*(TestSave() + TEXT(".tmp")), *TestSave());
+		OpenTestGame();
+		Check(TEXT("se recupera de un corte al guardar"), Game->Money == 1234567 && Files.FileExists(*TestSave()));
+
+		const FString Can = Data(TEXT("Lata"))->GetPathName();
+		auto Entry = [](const FString& Name, int32 X) { return FString::Printf(TEXT("{\"item\":\"%s\",\"x\":%d,\"y\":0}"), *Name, X); };
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"money\":50,\"stash\":[%s,%s,%s,%s]}"),
+			*Entry(TEXT("/Game/Items/DA_NoExiste.DA_NoExiste"), 0), *Entry(Can, 0), *Entry(Can, 0), *Entry(Can, 99)), *TestSave());
+		OpenTestGame();
+		Check(TEXT("tolera objetos raros"), Game->Money == 50 && Game->GetStash()->GetItems().Num() == 3);
+		Game->OpenGame(TestSave(), FIntPoint(1, 1), FIntPoint(1, 1));
+		Check(TEXT("lo que ya no entra se vende"), Game->Money == 650 && Game->GetStash()->GetItems().Num() == 1);
+
+		FFileHelper::SaveStringToFile(TEXT("{ cortado"), *TestSave());
+		OpenTestGame();
+		Check(TEXT("dañada: empieza de cero y la aparta"), Game->Money == 0 && Files.FileExists(*(TestSave() + TEXT(".roto"))) && !Files.FileExists(*TestSave()));
+
+		UItemData* Ammo = Data(TEXT("Balas"));
+		Game->Money = 5999;
+		Game->Buy(Ammo, 5, 1200);
+		Check(TEXT("sin plata no compra"), Game->Money == 5999 && Game->GetBackpack()->GetItems().IsEmpty());
+		Game->Money = 20000;
+		Game->Buy(Ammo, 5, 1200);
+		Check(TEXT("compra balas para la mochila"), Game->Money == 14000 && Game->GetBackpack()->Count(Ammo) == 5);
+		DeleteTestSave();
+		Game->OpenGame(TestSave(), FIntPoint(1, 1), FIntPoint(1, 1));
+		Game->Money = 20000;
+		Game->GetBackpack()->Add(Item(TEXT("Balas"), 18));
+		Game->GetStash()->Add(Item(TEXT("Lata")));
+		Game->Buy(Ammo, 5, 1200);
+		Check(TEXT("solo cobra las que entran"), Game->Money == 17600 && Game->GetBackpack()->Count(Ammo) == 20);
+		Check(TEXT("sin lugar no vende"), !Game->CanBuy(Ammo, 5, 1200));
+		Game->CloseGame();
+		DeleteTestSave();
+	});
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroShelter, "ZonaCero.Refugio", ZonaCeroTests::Flags)
+bool FZonaCeroShelter::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static TStrongObjectPtr<ULootItem> Fernet;
+	static TStrongObjectPtr<ULootItem> Watch;
+	auto Money = []() { return Shelter()->GetScreen()->MoneyText->GetText().ToString(); };
+	auto InStash = [](const ULootItem* Of) { return Profile()->GetStash()->Contains(Of); };
+	auto InBag = [](const ULootItem* Of) { return Profile()->GetBackpack()->Contains(Of); };
+
+	S.Do([]()
+	{
+		DeleteTestSave();
+		OpenTestGame();
+		Fernet.Reset(Item(TEXT("Fernet")));
+		Watch.Reset(Item(TEXT("Reloj")));
+		for (ULootItem* Each : { Fernet.Get(), Watch.Get(), Item(TEXT("Lata")), Item(TEXT("Yerba")) })
+		{
+			Profile()->GetBackpack()->Add(Each);
+		}
+		Profile()->GetStash()->Add(Item(TEXT("Bateria")));
+	});
+	S.EnterShelter();
+	S.Check(TEXT("no hay personaje y se ve el mouse"), []() { return !Controller()->GetPawn() && Controller()->bShowMouseCursor; });
+	S.Check(TEXT("entra en la pantalla"), []()
+	{
+		const FGeometry& All = Shelter()->GetScreen()->GetCachedGeometry();
+		const FGeometry& Quit = Shelter()->GetScreen()->QuitButton->GetCachedGeometry();
+		const FVector2D Corner = FVector2D(All.AbsoluteToLocal(Shelter()->GetScreen()->GetStashGrid()->PointAt(FVector2D::ZeroVector)));
+		const FVector2D End = FVector2D(All.AbsoluteToLocal(Quit.LocalToAbsolute(Quit.GetLocalSize())));
+		return Corner.X > 0.f && Corner.Y > 0.f && End.X > Corner.X && End.X < All.GetLocalSize().X && End.Y < All.GetLocalSize().Y;
+	});
+	S.Do([]() { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Pruebas/Refugio.png"), true, false); });
+	S.Wait(0.2f);
+
+	S.Do([]() { Click(CenterOf(Shelter()->GetScreen()->GetBackpackGrid(), Fernet.Get())); });
+	S.Check(TEXT("un clic lo guarda en el depósito"), [=]() { return InStash(Fernet.Get()) && !InBag(Fernet.Get()); });
+	S.Do([]() { Click(CenterOf(Shelter()->GetScreen()->GetStashGrid(), Fernet.Get())); });
+	S.Check(TEXT("otro clic lo devuelve"), [=]() { return InBag(Fernet.Get()) && !InStash(Fernet.Get()); });
+	S.Do([]() { Drag(CenterOf(Shelter()->GetScreen()->GetBackpackGrid(), Fernet.Get()), Shelter()->GetScreen()->GetStashGrid()->PointAt(FVector2D(6.f, 5.5f)), true); });
+	S.Check(TEXT("se arrastra y se gira"), [=]() { return InStash(Fernet.Get()) && Fernet->bRotated && Fernet->Cell == FIntPoint(5, 5); });
+	S.Do([]() { Drag(CenterOf(Shelter()->GetScreen()->GetStashGrid(), Fernet.Get()), Shelter()->GetScreen()->GetStashGrid()->PointAt(FVector2D(5.f, -1.f))); });
+	S.Check(TEXT("soltarlo afuera no lo pierde"), [=]() { return InStash(Fernet.Get()) && Fernet->Cell == FIntPoint(5, 5); });
+	S.Do([]() { Click(CenterOf(Shelter()->GetScreen()->GetBackpackGrid(), Watch.Get()), EKeys::RightMouseButton); });
+	S.Wait(0.1f);
+	S.Check(TEXT("clic derecho vende"), [=]() { return Profile()->Money == 9000 && !InBag(Watch.Get()) && Money() == TEXT("$9.000"); });
+	S.Do([]() { Shelter()->GetScreen()->BuyAmmoButton->OnClicked.Broadcast(); });
+	S.Wait(0.1f);
+	S.Check(TEXT("compra balas"), [=]() { return Money() == TEXT("$3.000") && Profile()->GetBackpack()->Count(Data(TEXT("Balas"))) == 5 && !Shelter()->GetScreen()->BuyAmmoButton->GetIsEnabled(); });
+	S.Do([]() { Shelter()->GetScreen()->SellAllButton->OnClicked.Broadcast(); });
+	S.Wait(0.1f);
+	S.Check(TEXT("vender todo vacía solo la mochila"), [=]() { return Money() == TEXT("$5.500") && Profile()->GetBackpack()->GetItems().IsEmpty() && InStash(Fernet.Get()) && !Shelter()->GetScreen()->SellAllButton->GetIsEnabled(); });
+	S.Do([]() { OpenTestGame(); });
+	S.Check(TEXT("se guardó solo"), []() { return Profile()->Money == 5500 && Profile()->GetStash()->GetItems().Num() == 2 && Profile()->GetBackpack()->GetItems().IsEmpty(); });
+	S.Do([]() { Profile()->CloseGame(); DeleteTestSave(); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroCycle, "ZonaCero.Ciclo", ZonaCeroTests::Flags)
+bool FZonaCeroCycle::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Do([]()
+	{
+		DeleteTestSave();
+		OpenTestGame();
+		Profile()->Money = 500;
+		Profile()->GetStash()->Add(Item(TEXT("MateDePlata")));
+		Profile()->GetBackpack()->Add(Item(TEXT("Lata")));
+		Profile()->GetBackpack()->Add(Item(TEXT("Pistola"), 1, 3));
+	});
+	S.EnterShelter();
+	S.LeaveShelter();
+	S.Check(TEXT("entrás con tu mochila"), []() { return Bag()->GetItems().Num() == 2; });
+	S.Do([]() { Player()->Equip(Player()->GetFirearm()); });
+	S.Check(TEXT("y con la pistola cargada"), []() { return Player()->GetEquipped() == Player()->GetFirearm() && Player()->GetFirearm()->GetLoaded() == 3; });
+	S.Do([]()
+	{
+		Bag()->Add(Item(TEXT("Dolares")));
+		PlacePlayer(FVector(0.f, 2500.f, 8.f), 0.f);
+	});
+	S.Until(TEXT("extrae"), 9.f, []() { return Raid()->Result == ERaidResult::Extracted; });
+	S.Check(TEXT("el botón dice volver al refugio"), []() { return Raid()->GetHud()->RestartLabel->GetText().ToString().Contains(TEXT("Volver al refugio")); });
+	S.Do([]() { OpenTestGame(); });
+	S.Check(TEXT("extraer guarda la mochila"), []() { return Profile()->GetBackpack()->GetTotalValue() == 30300; });
+	S.Do([]() { Raid()->GetHud()->RestartButton->OnClicked.Broadcast(); });
+	S.WaitForShelter();
+	S.Check(TEXT("y se ve en el refugio"), []() { return Shelter()->GetScreen()->GetBackpackGrid()->GetInventory()->GetTotalValue() == 30300; });
+
+	S.LeaveShelter();
+	S.Do([]() { Bag()->Add(Item(TEXT("Yerba"))); OpenTestGame(); });
+	S.Check(TEXT("cortar a mitad de la raid devuelve lo que llevabas al entrar"), []() { return Profile()->GetBackpack()->GetTotalValue() == 30300; });
+	S.Do([]() { Player()->ReceiveDamage(1000.f); });
+	S.Wait(0.1f);
+	S.Check(TEXT("la pantalla final dice lo que perdiste"), []() { return Raid()->GetHud()->EndDetail->GetText().ToString().Contains(TEXT("Perdiste 4 objetos por $31.000")); });
+	S.Do([]() { OpenTestGame(); });
+	S.Check(TEXT("morir vacía la mochila"), []() { return Profile()->GetBackpack()->GetItems().IsEmpty(); });
+	S.Check(TEXT("el depósito y la plata quedan"), []() { return Profile()->Money == 500 && Profile()->GetStash()->GetTotalValue() == 6000; });
+
+	S.Do([]() { Profile()->GetBackpack()->Add(Item(TEXT("Reloj"))); });
+	S.EnterShelter();
+	S.LeaveShelter();
+	S.Do([]() { Raid()->TimeLeft = 0.1f; });
+	S.Until(TEXT("se acaba el tiempo"), 2.f, []() { return Raid()->Result == ERaidResult::TimeUp; });
+	S.Do([]() { OpenTestGame(); });
+	S.Check(TEXT("quedarse sin tiempo también la vacía"), []() { return Profile()->GetBackpack()->GetItems().IsEmpty() && Profile()->Money == 500; });
+	S.Do([]() { Profile()->CloseGame(); DeleteTestSave(); });
 	return true;
 }
 

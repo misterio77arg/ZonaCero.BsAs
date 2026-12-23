@@ -66,6 +66,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> RestartButton;
 
+	/** Texto del botón: "Volver al refugio" o, en un mapa suelto, "Jugar de nuevo". */
+	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RestartLabel;
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;

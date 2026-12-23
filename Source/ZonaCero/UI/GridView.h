@@ -11,7 +11,7 @@ class ULootItem;
 class USizeBox;
 class UWidgetTree;
 
-/** Dibuja una UGridInventory. No maneja el mouse: de eso se encarga UInventoryScreen. */
+/** Dibuja una UGridInventory. No maneja el mouse: de eso se encarga UGridScreen. */
 UCLASS()
 class ZONACERO_API UGridView : public UUserWidget
 {

@@ -346,6 +346,10 @@ completar_jugador()
 BP_RAID = blueprint("BP_RaidGameMode", unreal.RaidGameMode, lambda r: poner(r, default_pawn_class=BP_JUGADOR))
 
 
+BP_REFUGIO = blueprint("BP_ShelterGameMode", unreal.ShelterGameMode, lambda r: poner(
+    r, survivor_class=BP_JUGADOR, ammo=objetos["Balas"]))
+
+
 # --- Mapa de prueba ---
 
 MAPA = "/Game/Maps/MapaPrueba"
@@ -539,4 +543,15 @@ elif CONTENEDORES_NUEVOS:
                 actores.destroy_actor(actor)
         niveles.save_current_level()
         unreal.log("ZC contenedores agregados a " + MAPA)
+
+
+# --- Refugio: un mapa vacío, porque todo pasa en la pantalla ---
+
+REFUGIO = "/Game/Maps/Refugio"
+if not lib.does_asset_exist(REFUGIO):
+    niveles.new_level(REFUGIO)
+    mundo = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    mundo.get_world_settings().set_editor_property("default_game_mode", BP_REFUGIO)
+    niveles.save_current_level()
+    unreal.log("ZC creado " + REFUGIO)
 unreal.log("ZC contenido listo")

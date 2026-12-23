@@ -47,6 +47,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventario")
 	bool Add(ULootItem* Item);
 
+	/** Lo guarda en esa casilla exacta, si está libre. */
+	bool Place(ULootItem* Item, const FIntPoint& Cell, bool bRotated);
+
 	UFUNCTION(BlueprintCallable, Category = "Inventario")
 	void Remove(ULootItem* Item);
 

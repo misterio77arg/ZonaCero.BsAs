@@ -36,6 +36,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
 	void RestartRaid();
 
+	/** Si la raid se empezó desde el refugio, y no abriendo el mapa suelto. */
+	UFUNCTION(BlueprintPure, Category = "Zona Cero")
+	bool CameFromShelter() const;
+
+	/** Vuelve al refugio o, en un mapa suelto, empieza la raid de nuevo. */
+	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
+	void LeaveRaid();
+
 	UFUNCTION(BlueprintPure, Category = "Zona Cero")
 	ASurvivor* GetSurvivor() const { return Survivor; }
 
@@ -55,6 +63,10 @@ public:
 	/** Cuánto dura la raid (segundos). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
 	float DurationSeconds = 300.f;
+
+	/** Mapa al que se vuelve al terminar. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
+	TSoftObjectPtr<UWorld> ShelterMap;
 
 	/** Pantalla con reloj, vida, energía y balas. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")

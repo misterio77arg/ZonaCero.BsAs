@@ -20,40 +20,17 @@
 
 namespace
 {
-	/** Cuánto hay que mover el mouse para que sea un arrastre y no un clic. */
-	constexpr float DragThreshold = 8.f;
 	constexpr float ColumnGap = 90.f;
 }
 
 void UInventoryScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-	SetIsFocusable(true);
-	BuildLayout();
 	SetVisibility(ESlateVisibility::Collapsed);
 }
 
-void UInventoryScreen::BuildLayout()
+void UInventoryScreen::BuildLayout(UCanvasPanel* Root)
 {
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
-	WidgetTree->RootWidget = Root;
-
-	auto MakeText = [this](int32 Size)
-	{
-		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>();
-		FSlateFontInfo Font = Text->GetFont();
-		Font.Size = Size;
-		Text->SetFont(Font);
-		return Text;
-	};
-	auto MakeColumn = [this](UTextBlock* Title, UGridView* Grid)
-	{
-		UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
-		Column->AddChildToVerticalBox(Title)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
-		Column->AddChildToVerticalBox(Grid)->SetHorizontalAlignment(HAlign_Left);
-		return Column;
-	};
-
 	UBorder* Shade = WidgetTree->ConstructWidget<UBorder>();
 	Shade->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.6f));
 	UCanvasPanelSlot* ShadeSlot = Root->AddChildToCanvas(Shade);
@@ -66,6 +43,7 @@ void UInventoryScreen::BuildLayout()
 	ContainerBox = MakeColumn(ContainerTitle, ContainerGrid);
 	BackpackTitle = MakeText(18);
 	BackpackGrid = CreateWidget<UGridView>(this);
+	Grids = { ContainerGrid, BackpackGrid };
 
 	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Columns->AddChildToHorizontalBox(ContainerBox)->SetPadding(FMargin(0.f, 0.f, ColumnGap, 0.f));
@@ -75,8 +53,7 @@ void UInventoryScreen::BuildLayout()
 	ColumnsSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 	ColumnsSlot->SetAutoSize(true);
 
-	UTextBlock* Hint = MakeText(14);
-	Hint->SetText(INVTEXT("Clic: pasar al otro lado     Arrastrar: acomodar     R al arrastrar: girar     Clic derecho o arrastrar afuera: tirar     F o Tab: cerrar"));
+	UTextBlock* Hint = MakeText(14, INVTEXT("Clic: pasar al otro lado     Arrastrar: acomodar     R al arrastrar: girar     Clic derecho o arrastrar afuera: tirar     F o Tab: cerrar"));
 	UCanvasPanelSlot* HintSlot = Root->AddChildToCanvas(Hint);
 	HintSlot->SetAnchors(FAnchors(0.5f, 1.f));
 	HintSlot->SetAlignment(FVector2D(0.5f, 1.f));
@@ -171,141 +148,39 @@ void UInventoryScreen::UpdateTexts()
 
 // --- Mouse y teclado ---
 
-UGridView* UInventoryScreen::GridAt(const FVector2D& ScreenPoint) const
-{
-	if (Container && ContainerGrid->HasPoint(ScreenPoint))
-	{
-		return ContainerGrid;
-	}
-	return BackpackGrid->HasPoint(ScreenPoint) ? BackpackGrid : nullptr;
-}
-
-FReply UInventoryScreen::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
-{
-	Mouse = Event.GetScreenSpacePosition();
-	UGridView* Grid = GridAt(Mouse);
-	ULootItem* Item = Grid ? Grid->GetInventory()->ItemAt(Grid->CellAt(Mouse)) : nullptr;
-	if (Item && !Grabbed)
-	{
-		if (Event.GetEffectingButton() == EKeys::RightMouseButton)
-		{
-			ThrowAway(Grid, Item);
-		}
-		else if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
-		{
-			Grabbed = Item;
-			GrabbedFrom = Grid;
-			GrabPoint = Mouse;
-			bDragRotated = Item->bRotated;
-			// Capturar el mouse hace que el soltar llegue aunque sea fuera de la ventana.
-			return FReply::Handled().CaptureMouse(TakeWidget());
-		}
-	}
-	return FReply::Handled();
-}
-
-/** Dos clics rápidos son dos clics: Slate manda el segundo por acá. */
-FReply UInventoryScreen::NativeOnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event)
-{
-	return NativeOnMouseButtonDown(Geometry, Event);
-}
-
-FReply UInventoryScreen::NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
-{
-	Mouse = Event.GetScreenSpacePosition();
-	if (Grabbed && !bDragging && FVector2D::Distance(Geometry.AbsoluteToLocal(Mouse), Geometry.AbsoluteToLocal(GrabPoint)) > DragThreshold)
-	{
-		StartDrag();
-	}
-	UpdateDragVisual();
-	return FReply::Handled();
-}
-
-FReply UInventoryScreen::NativeOnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
-{
-	if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !Grabbed)
-	{
-		return FReply::Handled();
-	}
-	Mouse = Event.GetScreenSpacePosition();
-	DropGrabbed();
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-void UInventoryScreen::NativeOnMouseCaptureLost(const FCaptureLostEvent& Event)
-{
-	Super::NativeOnMouseCaptureLost(Event);
-	CancelDrag();
-}
-
 FReply UInventoryScreen::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const FKey Key = Event.GetKey();
-	if (!Event.IsRepeat())
+	if (!Event.IsRepeat() && (Key == EKeys::Escape || Survivor->GetKeysFor(Survivor->InteractAction).Contains(Key)
+		|| Survivor->GetKeysFor(Survivor->InventoryAction).Contains(Key)))
 	{
-		if (Key == EKeys::Escape || Survivor->GetKeysFor(Survivor->InteractAction).Contains(Key)
-			|| Survivor->GetKeysFor(Survivor->InventoryAction).Contains(Key))
-		{
-			Close();
-		}
-		else if (bDragging && Survivor->GetKeysFor(Survivor->ReloadAction).Contains(Key))
-		{
-			bDragRotated = !bDragRotated;
-			UpdateDragVisual();
-		}
+		Close();
+		return FReply::Handled();
 	}
-	return FReply::Handled();
+	return Super::NativeOnKeyDown(Geometry, Event);
 }
 
-// --- Arrastrar ---
-
-void UInventoryScreen::StartDrag()
+bool UInventoryScreen::IsRotateKey(const FKey& Key) const
 {
-	bDragging = true;
-	GrabbedFrom->SetDragged(Grabbed);
-	DragVisual = UGridView::MakeItemWidget(WidgetTree, Grabbed);
-	DragVisual->SetRenderOpacity(0.85f);
-	Cast<UCanvasPanel>(WidgetTree->RootWidget)->AddChildToCanvas(DragVisual);
+	return Survivor->GetKeysFor(Survivor->ReloadAction).Contains(Key);
 }
 
-/** El objeto queda centrado en el mouse. */
-void UInventoryScreen::UpdateDragVisual()
+void UInventoryScreen::OnItemClicked(UGridView* From, ULootItem* Item)
 {
-	if (DragVisual)
-	{
-		const FVector2D Size = FVector2D(Grabbed->GetSize(bDragRotated)) * UGridView::CellSize;
-		UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(DragVisual->Slot);
-		CanvasSlot->SetSize(Size - 6.f);
-		CanvasSlot->SetPosition(FVector2D(GetCachedGeometry().AbsoluteToLocal(Mouse)) - Size / 2.f + 3.f);
-	}
-}
-
-void UInventoryScreen::DropGrabbed()
-{
-	ULootItem* Item = Grabbed;
-	UGridView* From = GrabbedFrom;
-	const bool bWasDragging = bDragging;
-	CancelDrag();
-
-	if (bWasDragging)
-	{
-		if (UGridView* Target = GridAt(Mouse))
-		{
-			// La casilla de destino es la que queda bajo la esquina del objeto.
-			const FVector2D Corner = FVector2D(Item->GetSize(bDragRotated) - FIntPoint(1, 1)) * UGridView::CellSize / 2.f;
-			const FGeometry& Geometry = Target->GetCachedGeometry();
-			const FVector2D Local = FVector2D(Geometry.AbsoluteToLocal(Mouse)) - Corner;
-			From->GetInventory()->Move(Item, Target->GetInventory(), Target->CellAt(FVector2D(Geometry.LocalToAbsolute(Local))), bDragRotated);
-		}
-		else
-		{
-			ThrowAway(From, Item);
-		}
-	}
-	else if (Container && Container->IsSearched())
+	if (Container && Container->IsSearched())
 	{
 		From->GetInventory()->Transfer(Item, (From == BackpackGrid ? ContainerGrid : BackpackGrid)->GetInventory());
 	}
+}
+
+void UInventoryScreen::OnItemRightClicked(UGridView* From, ULootItem* Item)
+{
+	ThrowAway(From, Item);
+}
+
+void UInventoryScreen::OnItemDroppedOutside(UGridView* From, ULootItem* Item)
+{
+	ThrowAway(From, Item);
 }
 
 void UInventoryScreen::ThrowAway(UGridView* From, ULootItem* Item)
@@ -315,20 +190,4 @@ void UInventoryScreen::ThrowAway(UGridView* From, ULootItem* Item)
 		From->GetInventory()->Remove(Item);
 		AGroundItem::Drop(Item, Survivor);
 	}
-}
-
-void UInventoryScreen::CancelDrag()
-{
-	if (GrabbedFrom)
-	{
-		GrabbedFrom->SetDragged(nullptr);
-	}
-	if (DragVisual)
-	{
-		DragVisual->RemoveFromParent();
-	}
-	DragVisual = nullptr;
-	Grabbed = nullptr;
-	GrabbedFrom = nullptr;
-	bDragging = false;
 }

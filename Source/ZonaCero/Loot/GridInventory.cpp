@@ -157,6 +157,19 @@ bool UGridInventory::Add(ULootItem* Item)
 	return bPlaced;
 }
 
+bool UGridInventory::Place(ULootItem* Item, const FIntPoint& Cell, bool bRotated)
+{
+	if (!CanPlace(Item, Cell, bRotated))
+	{
+		return false;
+	}
+	Item->Cell = Cell;
+	Item->bRotated = bRotated;
+	Items.Add(Item);
+	OnChanged.Broadcast();
+	return true;
+}
+
 void UGridInventory::Remove(ULootItem* Item)
 {
 	if (Items.RemoveSingle(Item) > 0)

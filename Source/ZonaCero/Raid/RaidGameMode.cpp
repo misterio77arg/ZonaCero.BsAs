@@ -2,6 +2,7 @@
 #include "ZonaCero.h"
 #include "Player/Survivor.h"
 #include "Raid/ExtractionZone.h"
+#include "Shelter/GameProfile.h"
 #include "UI/InventoryScreen.h"
 #include "UI/RaidHud.h"
 #include "Zombies/Zombie.h"
@@ -14,6 +15,7 @@ ARaidGameMode::ARaidGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	DefaultPawnClass = ASurvivor::StaticClass();
+	ShelterMap = FSoftObjectPath(TEXT("/Game/Maps/Refugio.Refugio"));
 	RaidHudClass = URaidHud::StaticClass();
 	InventoryScreenClass = UInventoryScreen::StaticClass();
 }
@@ -94,10 +96,32 @@ void ARaidGameMode::Finish(ERaidResult NewResult)
 	{
 		Zombie->Freeze();
 	}
+	if (UGameProfile* Profile = UGameProfile::Get(this))
+	{
+		Profile->FinishRaid(Result == ERaidResult::Extracted);
+	}
 	OnRaidEnded.Broadcast(Result);
 }
 
 void ARaidGameMode::RestartRaid()
 {
 	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+}
+
+bool ARaidGameMode::CameFromShelter() const
+{
+	const UGameProfile* Profile = UGameProfile::Get(this);
+	return Profile && Profile->IsOpen();
+}
+
+void ARaidGameMode::LeaveRaid()
+{
+	if (CameFromShelter())
+	{
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, ShelterMap);
+	}
+	else
+	{
+		RestartRaid();
+	}
 }
