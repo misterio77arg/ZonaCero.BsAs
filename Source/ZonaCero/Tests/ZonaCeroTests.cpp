@@ -360,6 +360,102 @@ namespace ZonaCeroTests
 			}
 		}
 
+		/** El centro, sin hordas y con la navegación lista. */
+		void LoadCity() const
+		{
+			static TWeakObjectPtr<UWorld> Previous;
+			Do([]()
+			{
+				Previous = World();
+				GEngine->Exec(World(), TEXT("Open /Game/Maps/Centro"));
+			});
+			Until(TEXT("carga el centro con la navegación"), 120.f, []()
+			{
+				if (!World() || World() == Previous.Get() || !World()->HasBegunPlay() || !World()->GetMapName().EndsWith(TEXT("Centro")) || !Raid() || !Player())
+				{
+					return false;
+				}
+				for (AHorde* Horde : TActorRange<AHorde>(World()))
+				{
+					Horde->Destroy();
+				}
+				for (AZombie* Each : TActorRange<AZombie>(World()))
+				{
+					Each->Destroy();
+				}
+				const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World());
+				FNavLocation Point;
+				return Navigation && !UNavigationSystemV1::IsNavigationBeingBuilt(World())
+					&& Navigation->ProjectPointToNavigation(FVector(11600.f, 0.f, 10.f), Point);
+			});
+		}
+
+		/** Camina de verdad, con las teclas, siguiendo el camino de la navegación. */
+		void RunTo(const FString& What, float Limit, TFunction<FVector()> Target) const
+		{
+			Enqueue([T = Test, What, Limit, Target = MoveTemp(Target), Points = TArray<FVector>(), Next = 0, Start = -1.0]() mutable
+			{
+				const double Now = World()->GetTimeSeconds();
+				if (Start < 0.0)
+				{
+					Start = Now;
+					const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World(), Player()->GetFeetLocation(), Target());
+					if (!Path || !Path->IsValid() || Path->IsPartial())
+					{
+						T->AddError(FString::Printf(TEXT("ZC FALLA  %s: no hay camino"), *What));
+						return true;
+					}
+					Points = Path->PathPoints;
+					Press(EKeys::W);
+					Press(EKeys::LeftShift);
+				}
+				while (Next < Points.Num() && FVector::Dist2D(Points[Next], Player()->GetActorLocation()) < 40.f)
+				{
+					++Next;
+				}
+				const bool bArrived = Next == Points.Num();
+				if (bArrived || Now - Start > Limit)
+				{
+					Release(EKeys::W);
+					Release(EKeys::LeftShift);
+					if (bArrived)
+					{
+						UE_LOG(LogTemp, Display, TEXT("ZC OK     %s (%.1f s)"), *What, Now - Start);
+					}
+					else
+					{
+						T->AddError(FString::Printf(TEXT("ZC FALLA  %s: quedó en %s"), *What, *Player()->GetActorLocation().ToCompactString()));
+					}
+					return true;
+				}
+				const FVector To = Points[Next] - Player()->GetActorLocation();
+				Controller()->SetControlRotation(FRotator(0.f, To.Rotation().Yaw, 0.f));
+				return false;
+			});
+		}
+
+		/** Foto desde un punto del mapa (pies del jugador), y cuánto tarda cada cuadro mirando para ahí. */
+		void Photo(const TCHAR* Name, const FVector& Feet, float Yaw, float Pitch) const
+		{
+			Do([=]() { PlacePlayer(Feet, Yaw, Pitch); });
+			Wait(1.f);
+			Enqueue([Start = 0.0, Frames = 0, Name = FString(Name)]() mutable
+			{
+				if (Frames == 0)
+				{
+					Start = FPlatformTime::Seconds();
+				}
+				if (++Frames <= 120)
+				{
+					return false;
+				}
+				UE_LOG(LogTemp, Display, TEXT("ZC OK     foto %s, %.1f ms por cuadro"), *Name, (FPlatformTime::Seconds() - Start) * 1000.0 / 120.0);
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/Centro_%s.png"), *Name), false, false);
+				return true;
+			});
+			Wait(0.2f);
+		}
+
 	private:
 		static void Enqueue(TFunction<bool()> Step)
 		{
@@ -1254,6 +1350,38 @@ bool FZonaCeroCycle::RunTest(const FString&)
 	S.Do([]() { OpenTestGame(); });
 	S.Check(TEXT("quedarse sin tiempo también la vacía"), []() { return Profile()->GetBackpack()->GetItems().IsEmpty() && Profile()->Money == 500; });
 	S.Do([]() { Profile()->CloseGame(); DeleteTestSave(); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroCity, "ZonaCero.Centro", ZonaCeroTests::Flags)
+bool FZonaCeroCity::RunTest(const FString&)
+{
+	const FScript S{ this };
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		S.LoadCity();
+		S.Check(TEXT("raid de 10 minutos con dos salidas"), []() { return Raid()->DurationSeconds == 600.f && Raid()->GetZones().Num() == 2; });
+		S.RunTo(FString::Printf(TEXT("corriendo se llega a la salida %d"), Index + 1), 120.f, [Index]()
+		{
+			const FVector Zone = Raid()->GetZones()[Index]->GetActorLocation();
+			return FVector(Zone.X, Zone.Y, 5.f);
+		});
+		S.Until(TEXT("y se extrae"), 8.f, []() { return Raid()->Result == ERaidResult::Extracted; });
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroCityPhotos, "ZonaCero.Fotos", ZonaCeroTests::Flags)
+bool FZonaCeroCityPhotos::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.LoadCity();
+	S.Wait(3.f);
+	S.Photo(TEXT("Inicio"), FVector(-11700.f, 0.f, 5.f), 0.f, 5.f);
+	S.Photo(TEXT("Avenida"), FVector(-5000.f, 300.f, 5.f), 0.f, 12.f);
+	S.Photo(TEXT("Obelisco"), FVector(-1800.f, -1500.f, 5.f), 40.f, 30.f);
+	S.Photo(TEXT("Corrientes"), FVector(150.f, 2400.f, 5.f), 90.f, 3.f);
+	S.Photo(TEXT("SalidaNorte"), FVector(10300.f, 300.f, 5.f), -5.f, 0.f);
 	return true;
 }
 

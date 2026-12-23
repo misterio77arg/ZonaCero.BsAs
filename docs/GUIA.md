@@ -95,11 +95,27 @@ juego cerrado se puede cambiar `money` para probar. Para empezar de cero, borrar
 aparta como `partida.json.roto` y empieza una partida nueva. Si se borra o se mueve un `DA_...`, ese objeto desaparece de
 las partidas guardadas.
 
+## Mapa del centro (en construcción)
+`Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Para recorrerlo, abrirlo y jugar desde ahí. Las piezas que
+se repiten están en `Blueprints/Mapa`: si se cambia una (por ejemplo `BP_Auto`), cambia en todo el mapa. En cada copia se
+puede elegir el **Color** del auto o si el farol anda (**Lit**).
+
+| Quiero cambiar | Dónde |
+|---|---|
+| Qué tan oscura es la noche | actor `Imagen`, *Exposure > Min/Max EV100* (los dos iguales; más alto es más oscuro) |
+| Luz de fondo y de la luna | actores `LuzDelCielo` y `Luna`, *Intensity* |
+| Luz de los faroles o del Obelisco | `BP_Farol`, `BP_Obelisco` |
+| Duración de la raid en el centro | `BP_RaidCentro` |
+
 ## Falta pasar
-1. Mapa del centro con el Obelisco.
+1. Fachadas con ventanas y carteles, locales y edificios a los que se puede subir (hoy son volúmenes lisos).
+2. Hordas y contenedores del centro, y que el refugio salga ahí.
+3. Medir y ajustar el rendimiento con todo puesto.
 
 ## Herramientas
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.
+- `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
+- Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.
 - `Tools/crear_contenido.py`: creó los assets iniciales. Solo crea lo que falta; no pisa cambios.
 
 ## Al clonar
