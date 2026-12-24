@@ -5,6 +5,8 @@
 #include "ShelterGameMode.generated.h"
 
 class ASurvivor;
+class UGameSounds;
+class UAudioComponent;
 class UItemData;
 class UMainMenuScreen;
 class UMapScreen;
@@ -20,6 +22,7 @@ public:
 	AShelterGameMode();
 
 	virtual void StartPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	/** Acá no se crea ningún personaje. */
 	virtual void RestartPlayer(AController* NewPlayer) override {}
@@ -80,4 +83,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMainMenuScreen> MenuScreen;
+
+	/** El fuego que acompaña al humo del menú y de los mapas. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> MenuLoop;
+
+	/** Los mantiene cargados mientras dura el mapa. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UGameSounds> Sounds;
 };

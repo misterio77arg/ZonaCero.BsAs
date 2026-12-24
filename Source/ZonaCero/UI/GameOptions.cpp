@@ -14,6 +14,7 @@ void UGameOptions::SetToDefaults()
 	Super::SetToDefaults();
 	Volume = 1.f;
 	Sensitivity = 1.f;
+	bShowFps = false;
 }
 
 void UGameOptions::ApplyVolume(const UObject* WorldContext) const

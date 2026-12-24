@@ -1,5 +1,6 @@
 #include "Raid/ExtractionZone.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Player/Survivor.h"
 #include "Components/BoxComponent.h"
 
@@ -32,7 +33,12 @@ void AExtractionZone::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	const int32 SecondsBefore = FMath::CeilToInt32(TimeLeft);
 	TimeLeft = FMath::Max(TimeLeft - DeltaSeconds, 0.f);
+	if (TimeLeft > 0.f && FMath::CeilToInt32(TimeLeft) != SecondsBefore)
+	{
+		UGameSounds::Play(this, UGameSounds::Get()->ExtractionTick, 0.5f, 0.f);
+	}
 	if (TimeLeft <= 0.f)
 	{
 		SetActorTickEnabled(false);

@@ -1,4 +1,5 @@
 #include "UI/MenuScreens.h"
+#include "Audio/GameSounds.h"
 #include "ZonaCero.h"
 #include "Player/Survivor.h"
 #include "Raid/RaidGameMode.h"
@@ -27,6 +28,7 @@ namespace
 void UMenuScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	UGameSounds::DressButtons(this);
 	SetIsFocusable(true);
 	if (OptionsButton)
 	{
@@ -202,6 +204,10 @@ void UOptionsScreen::NativeOnInitialized()
 	{
 		VSyncButton->OnClicked.AddUniqueDynamic(this, &UOptionsScreen::OnVSync);
 	}
+	if (FpsButton)
+	{
+		FpsButton->OnClicked.AddUniqueDynamic(this, &UOptionsScreen::OnFps);
+	}
 	if (BackButton)
 	{
 		BackButton->OnClicked.AddUniqueDynamic(this, &UMenuScreen::Close);
@@ -225,6 +231,7 @@ void UOptionsScreen::Refresh()
 	SetTextIfAny(QualityText, Qualities[Options->GetQuality()]);
 	SetTextIfAny(FullscreenText, Options->IsFullscreen() ? TEXT("Sí") : TEXT("No"));
 	SetTextIfAny(VSyncText, Options->IsVSyncEnabled() ? TEXT("Sí") : TEXT("No"));
+	SetTextIfAny(FpsText, Options->IsFpsShown() ? TEXT("Sí") : TEXT("No"));
 }
 
 void UOptionsScreen::OnVolume(float Value)
@@ -259,5 +266,12 @@ void UOptionsScreen::OnVSync()
 	UGameOptions* Options = UGameOptions::Get();
 	Options->SetVSyncEnabled(!Options->IsVSyncEnabled());
 	Options->ApplyNonResolutionSettings();
+	Refresh();
+}
+
+void UOptionsScreen::OnFps()
+{
+	UGameOptions* Options = UGameOptions::Get();
+	Options->SetFpsShown(!Options->IsFpsShown());
 	Refresh();
 }

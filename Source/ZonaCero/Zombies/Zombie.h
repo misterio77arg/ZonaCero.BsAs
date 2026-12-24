@@ -154,10 +154,18 @@ public:
 	TArray<TObjectPtr<USoundBase>> StepSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
-	TObjectPtr<USoundBase> AttackSound;
+	TArray<TObjectPtr<USoundBase>> AttackSounds;
+
+	/** Cuando te descubre y empieza a perseguirte. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TArray<TObjectPtr<USoundBase>> SpottedSounds;
+
+	/** Cuando le pegan y sobrevive. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TArray<TObjectPtr<USoundBase>> HitSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
-	TObjectPtr<USoundBase> DeathSound;
+	TArray<TObjectPtr<USoundBase>> DeathSounds;
 
 protected:
 	virtual void BeginPlay() override;
@@ -183,11 +191,14 @@ private:
 	void FacePlayer(float DeltaSeconds);
 
 	void UpdateSounds(float DeltaSeconds);
-	void PlayVoice(USoundBase* Sound);
+	void PlayVoice(const TArray<TObjectPtr<USoundBase>>& Options);
 	void PlayAnimation(const TArray<TObjectPtr<UAnimSequenceBase>>& Options, float Seconds);
 
 	UPROPERTY(VisibleAnywhere, Category = "Zona Cero")
 	TObjectPtr<UAudioComponent> Voice;
+
+	UPROPERTY(VisibleAnywhere, Category = "Zona Cero")
+	TObjectPtr<UAudioComponent> Steps;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ASurvivor> Player;

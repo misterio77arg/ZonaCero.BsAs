@@ -27,13 +27,13 @@ public:
 	float SwingTime = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> SwingSound;
+	TArray<TObjectPtr<USoundBase>> SwingSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> FleshSound;
+	TArray<TObjectPtr<USoundBase>> FleshSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> WallSound;
+	TArray<TObjectPtr<USoundBase>> WallSounds;
 
 protected:
 	virtual void BeginPlay() override;

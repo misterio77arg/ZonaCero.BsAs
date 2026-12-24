@@ -2,7 +2,7 @@
 #   .\Tools\Probar.ps1                    todas
 #   .\Tools\Probar.ps1 Golpes,Pistola     solo esos grupos
 param(
-    [string[]]$Grupos = @('Horda', 'Tipos', 'Sentidos', 'Golpes', 'Ataque', 'Pistola', 'Controles', 'Mapa', 'Raid',
+    [string[]]$Grupos = @('Horda', 'Tipos', 'Sentidos', 'Golpes', 'Ataque', 'Pistola', 'Controles', 'Mapa', 'Raid', 'Sonidos',
         'Inventario', 'Pantalla', 'Piso', 'Contenedores', 'Guardado', 'Refugio', 'Menu', 'Ciclo', 'Centro', 'Edificios', 'BotinCentro', 'ZombiesCentro', 'Cuerpos', 'Fotos'),
     [int]$ALaVez = 6,
     [int]$LimiteSegundos = 240
@@ -20,6 +20,10 @@ New-Item -ItemType Directory -Force $registros | Out-Null
 $pendientes = [System.Collections.Queue]::new($Grupos)
 $corriendo = @()
 $fallas = 0
+# La prueba del menú cambia las opciones: al final, o si se corta, vuelven a quedar las del usuario.
+$opciones = Join-Path (Split-Path $PSScriptRoot) 'Saved\Config\WindowsEditor\GameUserSettings.ini'
+$copia = if (Test-Path $opciones) { [IO.File]::ReadAllBytes($opciones) }
+try {
 while ($pendientes.Count -or $corriendo.Count) {
     while ($pendientes.Count -and $corriendo.Count -lt $ALaVez) {
         $grupo = $pendientes.Dequeue()
@@ -49,6 +53,11 @@ while ($pendientes.Count -or $corriendo.Count) {
         if ($tarde) { "       se pasó de $LimiteSegundos segundos" }
         elseif (-not $completa) { "       no terminó: ver $($prueba.Log)" }
     }
+}
+}
+finally {
+    $corriendo | Where-Object { -not $_.Proceso.HasExited } | ForEach-Object { $_.Proceso.Kill(); $_.Proceso.WaitForExit() }
+    if ($copia) { [IO.File]::WriteAllBytes($opciones, $copia) }
 }
 "Grupos con fallas: $fallas"
 exit $fallas

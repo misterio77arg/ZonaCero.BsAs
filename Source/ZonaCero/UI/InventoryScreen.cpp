@@ -1,4 +1,5 @@
 #include "UI/InventoryScreen.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/GroundItem.h"
 #include "Loot/LootContainer.h"
@@ -77,6 +78,14 @@ void UInventoryScreen::Open(ALootContainer* NewContainer)
 	}
 	bOpen = true;
 	Container = NewContainer;
+	if (Container)
+	{
+		Container->PlayOpenSound();
+	}
+	else
+	{
+		UGameSounds::Play(this, UGameSounds::Get()->MoveItem, 0.4f);
+	}
 	BackpackGrid->ShowInventory(Survivor->GetBackpack());
 	ContainerGrid->ShowInventory(Container ? Container->GetInventory() : nullptr);
 	ContainerBox->SetVisibility(Container ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -169,7 +178,10 @@ void UInventoryScreen::OnItemClicked(UGridView* From, ULootItem* Item)
 {
 	if (Container && Container->IsSearched())
 	{
-		From->GetInventory()->Transfer(Item, (From == BackpackGrid ? ContainerGrid : BackpackGrid)->GetInventory());
+		if (From->GetInventory()->Transfer(Item, (From == BackpackGrid ? ContainerGrid : BackpackGrid)->GetInventory()))
+		{
+			UGameSounds::Play(this, UGameSounds::Get()->MoveItem, 0.5f);
+		}
 	}
 }
 

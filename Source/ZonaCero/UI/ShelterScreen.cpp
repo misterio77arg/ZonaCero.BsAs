@@ -1,4 +1,5 @@
 #include "UI/ShelterScreen.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/LootItem.h"
 #include "Shelter/GameProfile.h"
@@ -62,6 +63,7 @@ void UShelterScreen::BuildLayout(UCanvasPanel* Root)
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>();
 		Button->SetBackgroundColor(Color);
+		UGameSounds::DressButton(Button);
 		Cast<UButtonSlot>(Button->AddChild(Label))->SetPadding(FMargin(12.f, 7.f));
 		BackpackColumn->AddChildToVerticalBox(Button)->SetPadding(FMargin(0.f, Gap, 0.f, 0.f));
 		return Button;
@@ -127,12 +129,16 @@ void UShelterScreen::OnInventoryChanged()
 
 void UShelterScreen::OnItemClicked(UGridView* From, ULootItem* Item)
 {
-	From->GetInventory()->Transfer(Item, (From == StashGrid ? BackpackGrid : StashGrid)->GetInventory());
+	if (From->GetInventory()->Transfer(Item, (From == StashGrid ? BackpackGrid : StashGrid)->GetInventory()))
+	{
+		UGameSounds::Play(this, UGameSounds::Get()->MoveItem, 0.5f);
+	}
 }
 
 void UShelterScreen::OnItemRightClicked(UGridView* From, ULootItem* Item)
 {
 	Profile->Sell(Item, From->GetInventory());
+	UGameSounds::Play(this, UGameSounds::Get()->Money, 0.5f);
 }
 
 void UShelterScreen::OnSellAll()
@@ -142,11 +148,13 @@ void UShelterScreen::OnSellAll()
 	{
 		Profile->Sell(Item, Profile->GetBackpack());
 	}
+	UGameSounds::Play(this, UGameSounds::Get()->Money, 0.5f);
 }
 
 void UShelterScreen::OnBuyAmmo()
 {
 	Profile->Buy(Shelter->Ammo, Shelter->AmmoPack, Shelter->AmmoPrice);
+	UGameSounds::Play(this, UGameSounds::Get()->Money, 0.5f);
 }
 
 void UShelterScreen::OnStartRaid()

@@ -1,4 +1,4 @@
-"""Crea el contenido inicial del proyecto: controles, materiales, sonidos, Blueprints y el mapa de prueba.
+"""Crea el contenido inicial del proyecto: controles, materiales, Blueprints y el mapa de prueba.
 
 Solo crea lo que falta: nunca pisa algo que ya existe, así que no toca lo que edites a mano.
 Para rehacer un asset, borrarlo en el editor y volver a correr el script:
@@ -168,25 +168,6 @@ def piel(nombre, parte, r, g, b):
                  unreal.MaterialInstanceConstantFactoryNew(), preparar)
 
 
-# --- Sonidos (provisorios, los mismos de Godot) ---
-
-def sonido(nombre):
-    path = "/Game/Audio/" + nombre
-    if not lib.does_asset_exist(path):
-        tarea = unreal.AssetImportTask()
-        poner(tarea, filename=os.path.join(AUDIO, nombre + ".wav"), destination_path="/Game/Audio",
-              destination_name=nombre, automated=True, save=True, replace_existing=False)
-        tools.import_asset_tasks([tarea])
-    asset = lib.load_asset(path)
-    if asset is None:
-        raise RuntimeError("No se importó " + path)
-    return asset
-
-
-PASOS = [sonido("paso_%d" % i) for i in (1, 2, 3)]
-GRUNIDOS = [sonido("grunido_%d" % i) for i in (1, 2, 3)]
-
-
 # --- Objetos ---
 
 COMIDA, HERRAMIENTA, PERSONAL, VALIOSO, MUNICION = (
@@ -241,12 +222,7 @@ def preparar_jugador(j):
     poner(j, input_mapping=controles, move_action=acciones["Mover"], look_action=acciones["Mirar"],
           jump_action=acciones["Saltar"], sprint_action=acciones["Correr"], crouch_action=acciones["Agacharse"],
           lean_action=acciones["Inclinarse"], attack_action=acciones["Atacar"], reload_action=acciones["Recargar"],
-          flashlight_action=acciones["Linterna"], melee_action=acciones["Cano"], firearm_action=acciones["Pistola"],
-          step_sounds=PASOS, hurt_sound=sonido("jugador_herido"))
-    partes = {c.get_name(): c for c in j.get_components_by_class(unreal.SceneComponent)}
-    poner(partes["Flashlight"], click_sound=sonido("linterna"))
-    poner(partes["Melee"], swing_sound=sonido("cano_aire"), flesh_sound=sonido("golpe_cuerpo"), wall_sound=sonido("golpe_pared"))
-    poner(partes["Firearm"], shot_sound=sonido("disparo"), empty_sound=sonido("gatillo"), reload_sound=sonido("recarga"))
+          flashlight_action=acciones["Linterna"], melee_action=acciones["Cano"], firearm_action=acciones["Pistola"])
 
 
 def vestir(zombie, nombre, ropa, cuero):
@@ -262,8 +238,7 @@ def preparar_zombie(z):
           anim_class=lib.load_blueprint_class(MANNY + "/Anims/Unarmed/ABP_Unarmed"))
     animacion = lambda p: lib.load_asset(MANNY + "/Anims/" + p)
     poner(z, attack_animations=[animacion("Unarmed/Attack/MM_Attack_01"), animacion("Unarmed/Attack/MM_Attack_02")],
-          hit_animations=[animacion("Rifle/HitReact/MM_HitReact_Front_Med_01"), animacion("Rifle/HitReact/MM_HitReact_Front_Med_02")],
-          groan_sounds=GRUNIDOS, step_sounds=PASOS, attack_sound=sonido("zombie_ataque"), death_sound=sonido("zombie_muerte"))
+          hit_animations=[animacion("Rifle/HitReact/MM_HitReact_Front_Med_01"), animacion("Rifle/HitReact/MM_HitReact_Front_Med_02")])
 
 
 def preparar_corredor(z):

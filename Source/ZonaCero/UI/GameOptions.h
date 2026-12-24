@@ -39,10 +39,17 @@ public:
 	bool IsFullscreen() const { return GetFullscreenMode() != EWindowMode::Windowed; }
 	void SetFullscreen(bool bFullscreen);
 
+	/** Muestra los cuadros por segundo en una esquina (UFpsCounter). */
+	bool IsFpsShown() const { return bShowFps; }
+	void SetFpsShown(bool bShow) { bShowFps = bShow; }
+
 private:
 	UPROPERTY(Config)
 	float Volume = 1.f;
 
 	UPROPERTY(Config)
 	float Sensitivity = 1.f;
+
+	UPROPERTY(Config)
+	bool bShowFps = false;
 };

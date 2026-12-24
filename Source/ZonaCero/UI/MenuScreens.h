@@ -162,6 +162,12 @@ public:
 	TObjectPtr<UTextBlock> VSyncText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
+	TObjectPtr<UButton> FpsButton;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FpsText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Zona Cero", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> BackButton;
 
 protected:
@@ -185,4 +191,7 @@ private:
 
 	UFUNCTION()
 	void OnVSync();
+
+	UFUNCTION()
+	void OnFps();
 };

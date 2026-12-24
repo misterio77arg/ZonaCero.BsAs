@@ -1,5 +1,6 @@
 #include "Player/Survivor.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/GroundItem.h"
 #include "Player/FlashlightComponent.h"
@@ -174,6 +175,7 @@ void ASurvivor::Tick(float DeltaSeconds)
 		UpdateNoise(DeltaSeconds);
 		UpdateStamina(DeltaSeconds);
 		UpdateSteps(DeltaSeconds);
+		UpdateHeartbeat(DeltaSeconds);
 	}
 	UpdateCamera(DeltaSeconds);
 }
@@ -185,10 +187,7 @@ void ASurvivor::ReceiveDamage(float Amount)
 		return;
 	}
 	Health = FMath::Max(Health - Amount, 0.f);
-	if (HurtSound)
-	{
-		UGameplayStatics::PlaySound2D(this, HurtSound, 0.5f);
-	}
+	UGameSounds::Play(this, HurtSounds, 0.5f);
 	OnDamaged.Broadcast();
 	if (Health <= 0.f)
 	{
@@ -495,10 +494,20 @@ void ASurvivor::UpdateSteps(float DeltaSeconds)
 	if (StepDistance >= (bIsSprinting ? SprintStepLength : StepLength))
 	{
 		StepDistance = 0.f;
-		if (!StepSounds.IsEmpty())
+		UGameSounds::Play(this, StepSounds, bIsCrouched ? 0.05f : (bIsSprinting ? 0.5f : 0.2f), 0.08f);
+	}
+}
+
+void ASurvivor::UpdateHeartbeat(float DeltaSeconds)
+{
+	HeartbeatLeft -= DeltaSeconds;
+	const float Danger = 1.f - Health / FMath::Max(MaxHealth * HeartbeatBelow, 1.f); // De 0 (recién empieza) a 1.
+	if (Danger >= 0.f && HeartbeatLeft <= 0.f && Health > 0.f)
+	{
+		HeartbeatLeft = FMath::Lerp(1.1f, 0.6f, Danger);
+		if (HeartbeatSound)
 		{
-			const float Volume = bIsCrouched ? 0.05f : (bIsSprinting ? 0.5f : 0.2f);
-			UGameplayStatics::PlaySound2D(this, StepSounds[FMath::RandHelper(StepSounds.Num())], Volume, FMath::FRandRange(0.92f, 1.08f));
+			UGameplayStatics::PlaySound2D(this, HeartbeatSound, FMath::Lerp(0.35f, 0.9f, Danger));
 		}
 	}
 }

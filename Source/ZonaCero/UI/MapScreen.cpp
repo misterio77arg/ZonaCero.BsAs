@@ -1,4 +1,5 @@
 #include "UI/MapScreen.h"
+#include "Audio/GameSounds.h"
 #include "ZonaCero.h"
 #include "Shelter/ShelterGameMode.h"
 #include "Engine/Engine.h"
@@ -39,6 +40,7 @@ void UMapScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	SetIsFocusable(true);
+	UGameSounds::DressButtons(this);
 	if (BackButton)
 	{
 		BackButton->OnClicked.AddUniqueDynamic(this, &UMapScreen::Close);

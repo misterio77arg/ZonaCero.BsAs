@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Audio/GameSounds.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CapsuleComponent.h"
@@ -39,10 +40,14 @@
 #include "RenderTimer.h"
 #include "Shelter/GameProfile.h"
 #include "Shelter/ShelterGameMode.h"
+#include "Sound/SoundBase.h"
 #include "Tests/AutomationCommon.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "UI/FpsCounter.h"
 #include "UI/GameOptions.h"
 #include "UI/GridView.h"
 #include "UI/InventoryScreen.h"
+#include "ZonaCero.h"
 #include "UI/MapScreen.h"
 #include "UI/MenuScreens.h"
 #include "UI/RaidHud.h"
@@ -628,6 +633,143 @@ bool FZonaCeroControls::RunTest(const FString&)
 	S.Do([]() { Press(EKeys::LeftMouseButton); Release(EKeys::LeftMouseButton); });
 	S.Wait(0.1f);
 	S.Check(TEXT("clic pega con el caño"), []() { return Player()->GetMelee()->IsBusy() && Player()->Stamina == 80.f; }, []() { return Player()->Stamina; });
+	return true;
+}
+
+namespace
+{
+	/** Junta los nombres de los sonidos que se piden, sacados del registro: las pruebas corren sin placa de sonido. */
+	struct FHeard : FOutputDevice
+	{
+		FHeard()
+		{
+			LogZonaCero.SetVerbosity(ELogVerbosity::Verbose);
+			GLog->AddOutputDevice(this);
+		}
+		virtual ~FHeard() override
+		{
+			if (GLog)
+			{
+				GLog->RemoveOutputDevice(this);
+			}
+		}
+		virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+		{
+			FScopeLock Guard(&Lock);
+			FString Name = Text;
+			if (Name.RemoveFromStart(TEXT("Suena ")))
+			{
+				Names.Add(Name);
+			}
+		}
+		/** Si sonó alguna variante de ese sonido. Lo olvida, para poder volver a preguntar. */
+		bool Take(const TCHAR* Start)
+		{
+			GLog->FlushThreadedLogs();
+			FScopeLock Guard(&Lock);
+			return Names.RemoveAll([Start](const FString& Each) { return Each.StartsWith(Start); }) > 0;
+		}
+		FCriticalSection Lock;
+		TArray<FString> Names;
+	};
+	TUniquePtr<FHeard> Heard;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroSounds, "ZonaCero.Sonidos", ZonaCeroTests::Flags)
+bool FZonaCeroSounds::RunTest(const FString&)
+{
+	const FScript S{ this };
+	S.Do([]() { Heard = MakeUnique<FHeard>(); });
+	auto Hears = [&S](const TCHAR* What, const TCHAR* Sound) { S.Check(What, [Sound]() { return Heard->Take(Sound); }); };
+
+	// Un zombie que te descubre y te pega.
+	S.Setup(BasicZombie, Along(1200.f), East, Along(1800.f), West);
+	S.Until(TEXT("te descubre"), 5.f, []() { return Is(EZombieState::Chase); });
+	Hears(TEXT("suena al descubrirte"), TEXT("zombie_te_vio"));
+	S.Until(TEXT("te pega"), 10.f, []() { return Player()->Health < 100.f; });
+	Hears(TEXT("suenan sus pasos"), TEXT("zombie_paso"));
+	Hears(TEXT("suena su ataque"), TEXT("zombie_ataque"));
+	Hears(TEXT("suena el dolor del jugador"), TEXT("jugador_herido"));
+	S.Do([]() { Player()->Health = 1000.f; GivePistol(1); });
+	S.Wait(0.5f);
+	S.Do([]() { Zombie->TakeHit(1.f, FVector::ZeroVector); });
+	S.Wait(0.1f);
+	Hears(TEXT("suena cuando le pegan"), TEXT("zombie_golpeado"));
+	S.Do([]() { Zombie->TakeHit(1000.f, FVector::ZeroVector); });
+	S.Wait(0.1f);
+	Hears(TEXT("suena al morir"), TEXT("zombie_muerte"));
+
+	// La salida: un pitido por segundo y el portazo.
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, FVector(0.f, 2500.f, 8.f), 0.f);
+	S.Wait(2.5f);
+	Hears(TEXT("la salida cuenta los segundos"), TEXT("salida_segundo"));
+	S.Until(TEXT("extrae"), 8.f, []() { return Raid()->Result == ERaidResult::Extracted; });
+	Hears(TEXT("suena al extraer"), TEXT("extraer"));
+
+	// La sirena del último minuto y la del final.
+	S.Setup(BasicZombie, FVector(1700.f, -2700.f, 8.f), 0.f, Sidewalk, 0.f);
+	S.Do([]() { Raid()->TimeLeft = 60.2f; });
+	S.Wait(0.5f);
+	Hears(TEXT("sirena cuando queda un minuto"), TEXT("sirena"));
+	S.Do([]() { Raid()->TimeLeft = 0.2f; });
+	S.Wait(0.5f);
+	Hears(TEXT("sirena al terminar"), TEXT("sirena"));
+
+	// Lo que está asignado en la tabla y en los Blueprints: que no falte nada.
+	S.Do([]()
+	{
+		int32 Missing = 0, Filled = 0;
+		auto Inspect = [&](const UObject* Object)
+		{
+			for (TFieldIterator<FProperty> It(Object->GetClass()); It; ++It)
+			{
+				const FObjectPropertyBase* Single = CastField<FObjectPropertyBase>(*It);
+				const FArrayProperty* List = CastField<FArrayProperty>(*It);
+				const FObjectPropertyBase* Inner = List ? CastField<FObjectPropertyBase>(List->Inner) : Single;
+				if (!Inner || Inner->PropertyClass != USoundBase::StaticClass() || !It->GetOwnerClass()->GetPathName().StartsWith(TEXT("/Script/ZonaCero")))
+				{
+					continue;
+				}
+				bool bOk = true;
+				if (List)
+				{
+					FScriptArrayHelper Items(List, List->ContainerPtrToValuePtr<void>(Object));
+					bOk = Items.Num() > 0;
+					for (int32 Index = 0; Index < Items.Num(); ++Index)
+					{
+						bOk &= Inner->GetObjectPropertyValue(Items.GetRawPtr(Index)) != nullptr;
+					}
+				}
+				else
+				{
+					bOk = Single->GetObjectPropertyValue(Single->ContainerPtrToValuePtr<void>(Object)) != nullptr;
+				}
+				++(bOk ? Filled : Missing);
+				if (!bOk)
+				{
+					UE_LOG(LogTemp, Error, TEXT("ZC FALLA sin sonido: %s de %s"), *It->GetName(), *Object->GetClass()->GetName());
+				}
+			}
+		};
+		Inspect(UGameSounds::Get());
+		Inspect(Raid());
+		Inspect(Player());
+		Inspect(Player()->GetFlashlight());
+		TInlineComponentArray<UWeaponComponent*> Weapons(Player());
+		for (const UWeaponComponent* Each : Weapons)
+		{
+			Inspect(Each);
+		}
+		for (const TCHAR* Name : { TEXT("Zombie"), TEXT("Corredor"), TEXT("Gordo"), TEXT("Cajon"), TEXT("Heladera"), TEXT("CajaFuerte"), TEXT("Mochila") })
+		{
+			Inspect(LoadClass<AActor>(nullptr, *FString::Printf(TEXT("/Game/Blueprints/BP_%s.BP_%s_C"), Name, Name))->GetDefaultObject());
+		}
+		if (!Missing && Filled > 40)
+		{
+			UE_LOG(LogTemp, Display, TEXT("ZC OK     %d lugares con su sonido"), Filled);
+		}
+		Heard.Reset();
+	});
 	return true;
 }
 
@@ -1469,12 +1611,18 @@ bool FZonaCeroMenu::RunTest(const FString&)
 	const FScript S{ this };
 	static float OldVolume, OldSensitivity;
 	static int32 OldQuality;
-	static bool bOldVSync, bWasFull;
+	static bool bOldVSync, bOldFps, bWasFull;
 	static FIntPoint OldSize;
 	static float Clock, Turn;
 	auto Menu = []() { return Shelter()->GetMenuScreen(); };
 	auto Options = [=]() { return Menu()->GetOptionsScreen(); };
 	auto Pause = []() { return Raid()->GetPauseScreen(); };
+	auto Fps = []() -> UTextBlock*
+	{
+		TArray<UUserWidget*> Found;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World(), Found, UFpsCounter::StaticClass());
+		return Found.Num() == 1 ? CastChecked<UFpsCounter>(Found[0])->Label : nullptr;
+	};
 	auto Look = []()
 	{
 		const float Before = Controller()->GetControlRotation().Yaw;
@@ -1489,6 +1637,8 @@ bool FZonaCeroMenu::RunTest(const FString&)
 		OldSensitivity = Now->GetSensitivity();
 		OldQuality = Now->GetQuality();
 		bOldVSync = Now->IsVSyncEnabled();
+		bOldFps = Now->IsFpsShown();
+		UGameOptions::Get()->SetFpsShown(false);
 		DeleteTestSave();
 		OpenTestGame();
 		Profile()->GetBackpack()->Add(Item(TEXT("Reloj")));
@@ -1512,7 +1662,7 @@ bool FZonaCeroMenu::RunTest(const FString&)
 	{
 		const UOptionsScreen* O = Options();
 		return O && O->IsInViewport() && O->VolumeSlider && O->VolumeText && O->SensitivitySlider && O->SensitivityText && O->QualityButton
-			&& O->QualityText && O->FullscreenButton && O->FullscreenText && O->VSyncButton && O->VSyncText && O->BackButton;
+			&& O->QualityText && O->FullscreenButton && O->FullscreenText && O->VSyncButton && O->VSyncText && O->FpsButton && O->FpsText && O->BackButton;
 	});
 	S.Snapshot(TEXT("Opciones"));
 	S.Do([=]()
@@ -1531,6 +1681,11 @@ bool FZonaCeroMenu::RunTest(const FString&)
 	});
 	S.Check(TEXT("en baja los interiores siguen a oscuras"), []() { return IConsoleManager::Get().FindConsoleVariable(TEXT("sg.GlobalIlluminationQuality"))->GetInt() == 1 && IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"))->GetInt() == 1; });
 	S.Check(TEXT("cambia la sincronización vertical"), []() { return UGameOptions::Get()->IsVSyncEnabled() != bOldVSync; });
+	S.Check(TEXT("de fábrica no se ven los FPS"), [=]() { return Fps() && !Fps()->IsVisible() && Options()->FpsText->GetText().ToString() == TEXT("No"); });
+	S.Do([=]() { Options()->FpsButton->OnClicked.Broadcast(); });
+	S.Until(TEXT("aparecen los FPS"), 15.f, [=]() { return Fps()->IsVisible(); });
+	S.Check(TEXT("al prenderlos se ven, con un número"), [=]() { return Fps()->IsVisible() && FCString::Atoi(*Fps()->GetText().ToString()) > 0 && Options()->FpsText->GetText().ToString() == TEXT("Sí"); });
+	S.Snapshot(TEXT("OpcionesFps"));
 	S.Do([=]() { bWasFull = UGameOptions::Get()->IsFullscreen(); OldSize = UGameOptions::Get()->GetScreenResolution(); Options()->FullscreenButton->OnClicked.Broadcast(); });
 	S.WaitFrames();
 	S.Check(TEXT("pasa de pantalla completa a ventana, o al revés"), [=]()
@@ -1546,10 +1701,11 @@ bool FZonaCeroMenu::RunTest(const FString&)
 	});
 	S.Do([]() { UiKey(EKeys::Escape); });
 	S.Check(TEXT("Esc vuelve al menú"), [=]() { return !Options()->IsInViewport() && Menu()->IsInViewport(); });
-	S.Do([]() { UGameOptions::Get()->SetVolume(1.f); UGameOptions::Get()->LoadSettings(true); });
-	S.Check(TEXT("quedaron guardadas en el disco"), []() { return UGameOptions::Get()->GetVolume() == 0.4f && UGameOptions::Get()->GetSensitivity() == 2.f; });
+	S.Do([]() { UGameOptions::Get()->SetVolume(1.f); UGameOptions::Get()->SetFpsShown(false); UGameOptions::Get()->LoadSettings(true); });
+	S.Check(TEXT("quedaron guardadas en el disco"), []() { return UGameOptions::Get()->GetVolume() == 0.4f && UGameOptions::Get()->GetSensitivity() == 2.f && UGameOptions::Get()->IsFpsShown(); });
 	S.Do([]() { UGameOptions::Get()->SetQuality(OldQuality); });
 	S.Do([=]() { Menu()->PlayButton->OnClicked.Broadcast(); });
+	S.Snapshot(TEXT("RefugioFps"));
 	S.Check(TEXT("jugar entra al refugio"), [=]() { return !Menu()->IsInViewport() && Shelter()->GetScreen()->IsInViewport(); });
 
 	S.LeaveShelter();
@@ -1563,7 +1719,12 @@ bool FZonaCeroMenu::RunTest(const FString&)
 	S.WaitFrames();
 	S.Check(TEXT("Esc frena la raid"), [=]() { return Pause() && Pause()->IsInViewport() && World()->IsPaused() && Controller()->bShowMouseCursor; });
 	S.Do([]() { Clock = Raid()->TimeLeft; });
+	S.Until(TEXT("los FPS aparecen en pausa"), 15.f, [=]() { return Fps() && Fps()->IsVisible(); });
+	S.Check(TEXT("los FPS siguen en la raid, también en pausa"), [=]() { return Fps() && Fps()->IsVisible() && FCString::Atoi(*Fps()->GetText().ToString()) > 0; });
 	S.Snapshot(TEXT("Pausa"));
+	S.Do([]() { UGameOptions::Get()->SetFpsShown(false); });
+	S.WaitFrames();
+	S.Check(TEXT("y se apagan en el momento"), [=]() { return !Fps()->IsVisible(); });
 	S.WaitFrames();
 	S.Check(TEXT("el reloj no corre"), []() { return Raid()->TimeLeft == Clock; });
 	S.Do([]() { UiKey(EKeys::P); });
@@ -1602,6 +1763,7 @@ bool FZonaCeroMenu::RunTest(const FString&)
 		Now->SetVolume(OldVolume);
 		Now->SetSensitivity(OldSensitivity);
 		Now->SetVSyncEnabled(bOldVSync);
+		Now->SetFpsShown(bOldFps);
 		Now->SetQuality(OldQuality);
 		Now->SaveSettings();
 		Profile()->CloseGame();
@@ -1696,6 +1858,9 @@ bool FZonaCeroCityPhotos::RunTest(const FString&)
 	S.Photo(TEXT("Farmacia"), FVector(2900.f, 300.f, 5.f), 45.f, 12.f);
 	S.Photo(TEXT("Hotel"), FVector(5900.f, 500.f, 5.f), 40.f, 15.f);
 	S.Do([]() { Press(EKeys::T); Release(EKeys::T); });
+	S.Photo(TEXT("Colectivo"), FVector(-5150.f, 1050.f, 5.f), -138.f, 3.f);
+	S.Photo(TEXT("ColectivoAtras"), FVector(-6900.f, -500.f, 5.f), 42.f, 3.f);
+	S.Photo(TEXT("Colectivo2"), FVector(400.f, 5200.f, 5.f), 120.f, 3.f);
 	S.Photo(TEXT("LocalAdentro"), FVector(3400.f, 2300.f, 12.f), -60.f, 0.f);
 	S.Photo(TEXT("HotelAdentro"), FVector(6700.f, 1650.f, 12.f), 60.f, 5.f);
 	S.Photo(TEXT("HotelPiso1"), FVector(7000.f, 2200.f, 402.f), -100.f, -5.f);
@@ -1819,6 +1984,48 @@ bool FZonaCeroBodies::RunTest(const FString&)
 	}
 	// Una foto de la caída, para mirarla.
 	S.Photo(TEXT("Cuerpo"), Along(100.f), East, -20.f);
+
+	// El común de cerca, en el centro y de noche: quieto, de los tres lados, y atacando.
+	static const FVector Street(-5000.f, 300.f, 5.f);
+	auto Appear = [&S](float Distance)
+	{
+		S.Do([Distance]()
+		{
+			if (Zombie.IsValid())
+			{
+				Zombie->Destroy();
+			}
+			PlacePlayer(Street, 0.f);
+			Player()->MaxHealth = Player()->Health = 100000.f;
+			Zombie = World()->SpawnActor<AZombie>(LoadClass<AZombie>(nullptr, BasicZombie), Street + FVector(Distance, 0.f, 95.f), FRotator(0.f, 180.f, 0.f));
+			Zombie->SetIdle(1000.f);
+		});
+	};
+	S.LoadCity();
+	S.Do([]() { Player()->GetFlashlight()->Toggle(); });
+	auto Shoot = [&S](const TCHAR* Name)
+	{
+		S.Do([Name]() { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/Zombie_%s.png"), Name), false, false); });
+		S.Wait(0.2f);
+	};
+	Appear(230.f);
+	S.Do([]() { Zombie->SetActorTickEnabled(false); });
+	S.Wait(4.f);
+	Shoot(TEXT("Frente"));
+	S.Do([]() { Zombie->SetActorRotation(FRotator(0.f, 90.f, 0.f)); });
+	S.Wait(0.5f);
+	Shoot(TEXT("Costado"));
+	S.Do([]() { Zombie->SetActorRotation(FRotator(0.f, 0.f, 0.f)); });
+	S.Wait(0.5f);
+	Shoot(TEXT("Espalda"));
+	Appear(1000.f);
+	S.Until(TEXT("viene hacia la luz"), 6.f, []() { return Is(EZombieState::Chase) && Gap() < 450.f; });
+	Shoot(TEXT("Camina"));
+	S.Until(TEXT("llega y ataca"), 8.f, []() { return Is(EZombieState::Attack); });
+	S.Wait(0.35f);
+	Shoot(TEXT("Ataca"));
+	S.Wait(0.2f);
+	Shoot(TEXT("Ataca2"));
 	return true;
 }
 

@@ -47,6 +47,9 @@ panel **Class Defaults**, categoría **Zona Cero**.
 | Duración de la raid | `BP_RaidGameMode` |
 | Nombre y segundos de la salida | el actor `Salida_Remis` del mapa |
 | Teclas | `Input/IMC_ZonaCero` |
+| Sonidos | ver `docs/SONIDOS.md` |
+| Modelo de cada zombie | `BP_Zombie`, `BP_Corredor`, `BP_Gordo`, componente `Mesh`: *Skeletal Mesh Asset* |
+| Tono y brillo del zombie común | `Characters/Zombies/Zombie_01/MI_Zombie_01`: `Tinte`, `Rugosidad`, `RugosidadSangre` |
 | Menú principal, opciones y pausa | `UI/WBP_Menu`, `UI/WBP_Opciones`, `UI/WBP_Pausa` |
 
 `BP_Corredor` y `BP_Gordo` son hijos de `BP_Zombie`: lo que se cambia en el padre les llega, salvo lo que ellos
@@ -84,10 +87,10 @@ contenedores donde pueda aparecer. Para un contenedor nuevo: duplicar `BP_Cajon`
 | `grid_view.gd` | `UI/GridView` |
 | `profile.gd` | `Shelter/GameProfile` |
 | `shelter.gd` | `Shelter/ShelterGameMode`, `UI/ShelterScreen` |
-| (no existía) | `UI/MenuScreens`, `UI/GameOptions` |
+| (no existía) | `UI/MenuScreens`, `UI/GameOptions`, `UI/FpsCounter`, `Audio/GameSounds` |
 
 ## Provisorio
-- Los zombies son el maniquí de Epic teñido; armas, casas, colectivos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
+- El corredor y el gordo son el maniquí de Epic teñido, y el común usa sus animaciones; armas, casas, el colectivo del mapa de prueba, contenedores y objetos son cajas.
 
 ## Partida guardada
 Está en `Saved/SaveGames/partida.json` y se escribe con cada cambio en el refugio y al terminar la raid. Es texto: con el
@@ -115,13 +118,14 @@ que no hay que renombrarlo; si se borra, esa función no aparece y nada se rompe
 |---|---|
 | `WBP_Menu` | `PlayButton`, `OptionsButton`, `QuitButton` |
 | `WBP_Pausa` | `ResumeButton`, `OptionsButton`, `AbandonButton`; `ConfirmPanel` con `ConfirmButton` y `CancelButton` |
-| `WBP_Opciones` | `VolumeSlider`, `SensitivitySlider`, `QualityButton`, `FullscreenButton`, `VSyncButton`, el texto de cada uno (`VolumeText`...) y `BackButton` |
+| `WBP_Opciones` | `VolumeSlider`, `SensitivitySlider`, `QualityButton`, `FullscreenButton`, `VSyncButton`, `FpsButton`, el texto de cada uno (`VolumeText`...) y `BackButton` |
 
 - El menú aparece al abrir el juego, no al volver de una raid. Desde el refugio se vuelve con **Menú principal**.
 - La pausa frena la partida. Abandonar cuenta como perder: la mochila se pierde. Con la mochila abierta no se puede pausar.
 - `ConfirmPanel` empieza oculto en el juego, aunque en el diseñador se vea.
 - Las opciones se aplican en el momento y se guardan en `Saved/Config/WindowsEditor/GameUserSettings.ini`. La sensibilidad multiplica a
   *Mouse Sensitivity* de `BP_Survivor`.
+- **Mostrar FPS** pone los cuadros por segundo arriba a la derecha, en todas las pantallas (`UI/FpsCounter`). De fábrica está apagado.
 - Adentro del editor, pantalla completa solo se anota (se ve al abrir el juego aparte) y la calidad también cambia la del editor.
 - En calidad baja, las sombras y la luz que rebota quedan en media: sin ellas, los interiores a oscuras se verían sin linterna.
   En el centro y en 4K, *Baja* da unos 125 cuadros por segundo y *Épica* unos 100.
@@ -142,6 +146,7 @@ Se entra a 12 locales y se sube a dos edificios de tres plantas: el Hotel Centra
 | Qué tan oscura es la noche | actor `Imagen`, *Exposure > Min/Max EV100* (los dos iguales; más alto es más oscuro) |
 | Luz de fondo y de la luna | actores `LuzDelCielo` y `Luna`, *Intensity* |
 | Luz de los faroles o del Obelisco | `BP_Farol`, `BP_Obelisco` |
+| Modelo de los colectivos | `BP_Colectivo`, componente `Modelo`; la pintura son las texturas `T_Bus98_Lados_...` y `T_Bus98_Techo_...` de `Items/vehiculos/Bus98` |
 | Modelo de los autos | `BP_Auto` (corto) y `BP_AutoLargo`, componente `Modelo`: *Static Mesh*, escala y altura |
 | Interior de los locales o de los edificios | `BP_Local`, `BP_EdificioSubible` |
 | Cuántas ventanas están prendidas y cuánto brillan | `Materials/M_Fachada`, *VentanasEncendidas* y *BrilloVentanas* |
@@ -175,10 +180,13 @@ por segundo, también en plena pelea. Se mide con `Tools/Medir.ps1`; con el jueg
 - `Tools/crear_mapas.py`: creó `WBP_Mapas`. Si ya existe, no la toca.
 - `Tools/crear_menu.py`: creó el menú, las opciones, la pausa y su tecla. Lo que ya existe no lo toca.
 - `Tools/crear_fuego.py`: creó el humo y las chispas de esas pantallas, con las mismas reglas.
+- `Tools/preparar_sonidos.py` y `Tools/crear_sonidos.py`: armaron los `.wav` y los importaron. El segundo solo llena lo que está vacío.
+- `Tools/poner_zombie.py`: importó el modelo del zombie común y lo puso en `BP_Zombie`. Si ya tiene modelo, no toca nada.
+- `Tools/poner_colectivo.py`: importó el colectivo 98 y lo puso en `BP_Colectivo`, con las mismas reglas.
 - `Tools/poner_autos.py`: cambió los autos de cajas por los modelos. Si `BP_Auto` ya tiene modelo, no toca nada.
 - `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
 - Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.
-- `Tools/crear_contenido.py`: creó los assets iniciales. Solo crea lo que falta; no pisa cambios.
+- `Tools/crear_contenido.py`: creó los assets iniciales; los sonidos los pone después `crear_sonidos.py`. Solo crea lo que falta; no pisa cambios.
 
 ## Al clonar
 El repositorio usa Git LFS y se trabaja en la rama `develop`. No incluye los maniquíes de Epic (su licencia no permite

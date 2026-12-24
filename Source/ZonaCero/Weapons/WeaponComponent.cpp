@@ -1,10 +1,10 @@
 #include "Weapons/WeaponComponent.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Player/Survivor.h"
 #include "Zombies/Zombie.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
-#include "Kismet/GameplayStatics.h"
 
 UWeaponComponent::UWeaponComponent()
 {
@@ -44,10 +44,7 @@ bool UWeaponComponent::HitZombie(const FHitResult& Hit) const
 	return true;
 }
 
-void UWeaponComponent::PlaySound(USoundBase* Sound, float Volume) const
+void UWeaponComponent::PlaySound(const TArray<TObjectPtr<USoundBase>>& Options, float Volume) const
 {
-	if (Sound)
-	{
-		UGameplayStatics::PlaySound2D(this, Sound, Volume);
-	}
+	UGameSounds::Play(this, Options, Volume);
 }

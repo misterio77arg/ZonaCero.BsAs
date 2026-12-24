@@ -6,7 +6,10 @@
 
 class AExtractionZone;
 class ASurvivor;
+class UGameSounds;
 class UInventoryScreen;
+class USoundAttenuation;
+class USoundBase;
 class UPauseScreen;
 class URaidHud;
 
@@ -90,7 +93,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
 	TSubclassOf<UPauseScreen> PauseScreenClass;
 
+	/** Fondo en bucle: el viento. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TObjectPtr<USoundBase> AmbienceLoop;
+
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos", meta = (ClampMin = 0, ClampMax = 2))
+	float AmbienceVolume = 0.35f;
+
+	/** Cosas que pasan lejos, de a una y desde cualquier lado. No llaman a los zombies. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TArray<TObjectPtr<USoundBase>> DistantSounds;
+
+	/** Segundos entre un sonido lejano y el siguiente (mínimo y máximo). */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	FVector2D DistantInterval = FVector2D(12.f, 35.f);
+
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos", meta = (ClampMin = 0, ClampMax = 2))
+	float DistantVolume = 0.4f;
+
 private:
+	void UpdateAmbience(float DeltaSeconds);
+
+	float DistantLeft = 0.f;
+
 	UFUNCTION()
 	void OnPlayerDied();
 
@@ -114,4 +139,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPauseScreen> PauseScreen;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundAttenuation> DistantAttenuation;
+
+	/** Los mantiene cargados mientras dura el mapa. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UGameSounds> Sounds;
 };

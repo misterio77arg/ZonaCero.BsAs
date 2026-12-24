@@ -6,6 +6,7 @@
 
 class UGridInventory;
 class UItemData;
+class USoundBase;
 class UStaticMeshComponent;
 
 /** Algo que se puede revisar: cajón, heladera, caja fuerte. El contenido se sortea al empezar la raid. */
@@ -25,6 +26,9 @@ public:
 
 	/** Avanza la búsqueda; la pantalla lo llama mientras el jugador revisa. */
 	void Search(float DeltaSeconds);
+
+	/** Lo llama la pantalla al abrirlo. */
+	void PlayOpenSound();
 
 	/** Vacía el contenedor y sortea todo de nuevo. */
 	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
@@ -54,6 +58,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
 	TArray<TObjectPtr<UItemData>> Loot;
 
+	/** Al empezar a revisarlo y al volver a abrirlo. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TArray<TObjectPtr<USoundBase>> OpenSounds;
+
+	/** Revolver, mientras se revisa. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TArray<TObjectPtr<USoundBase>> SearchSounds;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -71,4 +83,5 @@ private:
 	TObjectPtr<UGridInventory> Inventory;
 
 	float SearchLeft = 0.f;
+	float RustleLeft = 0.f;
 };

@@ -60,11 +60,11 @@ bool UFirearmComponent::Attack()
 	FireWait = FireInterval;
 	if (Gun->Loaded <= 0)
 	{
-		PlaySound(EmptySound, 0.4f);
+		PlaySound(EmptySounds, 0.4f);
 		return false;
 	}
 	--Gun->Loaded;
-	PlaySound(ShotSound);
+	PlaySound(ShotSounds);
 	if (Flash)
 	{
 		Flash->SetVisibility(true, true);
@@ -89,7 +89,7 @@ bool UFirearmComponent::Reload()
 		return false;
 	}
 	ReloadLeft = ReloadSeconds;
-	PlaySound(ReloadSound, 0.4f);
+	PlaySound(ReloadSounds, 0.4f);
 	return true;
 }
 

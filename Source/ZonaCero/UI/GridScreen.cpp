@@ -1,4 +1,5 @@
 #include "UI/GridScreen.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/LootItem.h"
 #include "UI/GridView.h"
@@ -170,7 +171,10 @@ void UGridScreen::DropGrabbed()
 			const FVector2D Corner = FVector2D(Item->GetSize(bDragRotated) - FIntPoint(1, 1)) * UGridView::CellSize / 2.f;
 			const FGeometry& Geometry = Target->GetCachedGeometry();
 			const FVector2D Local = FVector2D(Geometry.AbsoluteToLocal(Mouse)) - Corner;
-			From->GetInventory()->Move(Item, Target->GetInventory(), Target->CellAt(FVector2D(Geometry.LocalToAbsolute(Local))), bDragRotated);
+			if (From->GetInventory()->Move(Item, Target->GetInventory(), Target->CellAt(FVector2D(Geometry.LocalToAbsolute(Local))), bDragRotated))
+			{
+				UGameSounds::Play(this, UGameSounds::Get()->MoveItem, 0.5f);
+			}
 		}
 		else
 		{

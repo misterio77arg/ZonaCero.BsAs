@@ -1,17 +1,26 @@
 #include "Raid/RaidGameMode.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Player/Survivor.h"
 #include "Raid/ExtractionZone.h"
 #include "Shelter/GameProfile.h"
+#include "UI/FpsCounter.h"
 #include "UI/GameOptions.h"
 #include "UI/InventoryScreen.h"
 #include "UI/MenuScreens.h"
 #include "UI/RaidHud.h"
 #include "Zombies/Zombie.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/AudioComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+
+namespace
+{
+	constexpr float LastWarning = 60.f; // Segundos que quedan cuando suena la primera sirena.
+}
 
 ARaidGameMode::ARaidGameMode()
 {
@@ -27,6 +36,13 @@ void ARaidGameMode::StartPlay()
 	Super::StartPlay();
 	TimeLeft = DurationSeconds;
 	UGameOptions::Get()->ApplyVolume(this);
+	UFpsCounter::Show(this);
+	Sounds = UGameSounds::Get();
+	DistantLeft = FMath::FRandRange(DistantInterval.X, DistantInterval.Y);
+	if (UAudioComponent* Ambience = AmbienceLoop ? UGameplayStatics::CreateSound2D(this, AmbienceLoop) : nullptr)
+	{
+		Ambience->FadeIn(3.f, AmbienceVolume);
+	}
 
 	for (AExtractionZone* Zone : TActorRange<AExtractionZone>(GetWorld()))
 	{
@@ -64,13 +80,42 @@ void ARaidGameMode::StartPlay()
 void ARaidGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateAmbience(DeltaSeconds);
 	if (Result == ERaidResult::InProgress)
 	{
+		const float Before = TimeLeft;
 		TimeLeft = FMath::Max(TimeLeft - DeltaSeconds, 0.f);
+		if (Before > LastWarning && TimeLeft <= LastWarning)
+		{
+			UGameSounds::Play(this, Sounds->Siren, 0.35f, 0.f);
+		}
 		if (TimeLeft <= 0.f)
 		{
 			Finish(ERaidResult::TimeUp);
 		}
+	}
+}
+
+void ARaidGameMode::UpdateAmbience(float DeltaSeconds)
+{
+	DistantLeft -= DeltaSeconds;
+	USoundBase* Sound = DistantLeft <= 0.f ? UGameSounds::Pick(DistantSounds) : nullptr;
+	if (DistantLeft <= 0.f)
+	{
+		DistantLeft = FMath::FRandRange(DistantInterval.X, FMath::Max(DistantInterval.X, DistantInterval.Y));
+	}
+	if (Sound && Survivor)
+	{
+		if (!DistantAttenuation)
+		{
+			// Solo da la dirección: la lejanía ya viene en la grabación.
+			DistantAttenuation = NewObject<USoundAttenuation>(this);
+			DistantAttenuation->Attenuation.bAttenuate = false;
+			DistantAttenuation->Attenuation.bSpatialize = true;
+		}
+		const FVector Direction = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Survivor->GetActorLocation() + Direction * 5000.f, FRotator::ZeroRotator,
+			DistantVolume * FMath::FRandRange(0.6f, 1.f), FMath::FRandRange(0.9f, 1.1f), 0.f, DistantAttenuation);
 	}
 }
 
@@ -104,6 +149,7 @@ void ARaidGameMode::Finish(ERaidResult NewResult)
 	{
 		Profile->FinishRaid(Result == ERaidResult::Extracted);
 	}
+	UGameSounds::Play(this, Result == ERaidResult::Extracted ? Sounds->Extracted : Result == ERaidResult::Died ? Sounds->Died : Sounds->Siren, 0.7f, 0.f);
 	OnRaidEnded.Broadcast(Result);
 }
 

@@ -59,13 +59,13 @@ public:
 	float Recoil = 2.f;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> ShotSound;
+	TArray<TObjectPtr<USoundBase>> ShotSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> EmptySound;
+	TArray<TObjectPtr<USoundBase>> EmptySounds;
 
 	UPROPERTY(EditAnywhere, Category = "Arma|Sonidos")
-	TObjectPtr<USoundBase> ReloadSound;
+	TArray<TObjectPtr<USoundBase>> ReloadSounds;
 
 	/** Fogonazo: lo asigna el jugador, que es quien crea el componente. */
 	UPROPERTY()

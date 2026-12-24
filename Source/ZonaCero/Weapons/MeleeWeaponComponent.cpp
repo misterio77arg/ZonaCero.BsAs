@@ -27,7 +27,7 @@ bool UMeleeWeaponComponent::Attack()
 	bSwinging = true;
 	bHasHit = false;
 	Time = 0.f;
-	PlaySound(SwingSound, 0.4f);
+	PlaySound(SwingSounds, 0.4f);
 	return true;
 }
 
@@ -63,7 +63,7 @@ void UMeleeWeaponComponent::Strike()
 		}
 		if (HitZombie(Hit))
 		{
-			PlaySound(FleshSound, 0.63f);
+			PlaySound(FleshSounds, 0.63f);
 			Survivor->ReportNoise(Noise);
 			return;
 		}
@@ -71,7 +71,7 @@ void UMeleeWeaponComponent::Strike()
 	}
 	if (bTouchedWall)
 	{
-		PlaySound(WallSound, 0.4f);
+		PlaySound(WallSounds, 0.4f);
 		Survivor->ReportNoise(Noise);
 	}
 }

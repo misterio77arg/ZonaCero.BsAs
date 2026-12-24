@@ -1,4 +1,5 @@
 #include "UI/RaidHud.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/GroundItem.h"
 #include "Loot/LootContainer.h"
@@ -66,6 +67,7 @@ void URaidHud::NativeOnInitialized()
 	if (RestartButton)
 	{
 		RestartButton->OnClicked.AddDynamic(this, &URaidHud::OnRestartClicked);
+		UGameSounds::DressButton(RestartButton);
 	}
 }
 

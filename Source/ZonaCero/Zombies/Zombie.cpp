@@ -1,5 +1,6 @@
 #include "Zombies/Zombie.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Player/FlashlightComponent.h"
 #include "Player/Survivor.h"
 #include "AIController.h"
@@ -53,13 +54,31 @@ AZombie::AZombie()
 	Movement->MaxStepHeight = 30.f;
 	Movement->bAlwaysCheckFloor = false; // Parado, el piso no cambia.
 
-	Voice = CreateDefaultSubobject<UAudioComponent>(TEXT("Voice"));
-	Voice->SetupAttachment(GetCapsuleComponent());
-	Voice->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
-	Voice->bAutoActivate = false;
-	Voice->bOverrideAttenuation = true;
-	Voice->AttenuationOverrides.AttenuationShapeExtents = FVector(200.f);
-	Voice->AttenuationOverrides.FalloffDistance = 2800.f;
+	// Se oye de dónde vienen. Lejos o detrás de una pared, suenan más apagados.
+	auto AddSource = [this](const TCHAR* Name, float Height, float Near, float Falloff)
+	{
+		UAudioComponent* Source = CreateDefaultSubobject<UAudioComponent>(Name);
+		Source->SetupAttachment(GetCapsuleComponent());
+		Source->SetRelativeLocation(FVector(0.f, 0.f, Height));
+		Source->bAutoActivate = false;
+		Source->bOverrideAttenuation = true;
+		FSoundAttenuationSettings& Settings = Source->AttenuationOverrides;
+		Settings.AttenuationShapeExtents = FVector(Near);
+		Settings.FalloffDistance = Falloff;
+		Settings.bAttenuateWithLPF = true;
+		Settings.LPFRadiusMin = Near + Falloff * 0.2f;
+		Settings.LPFRadiusMax = Near + Falloff;
+		Settings.LPFFrequencyAtMin = 20000.f;
+		Settings.LPFFrequencyAtMax = 1800.f;
+		Settings.bEnableOcclusion = true;
+		Settings.OcclusionTraceChannel = ECC_Visibility;
+		Settings.OcclusionLowPassFilterFrequency = 1200.f;
+		Settings.OcclusionVolumeAttenuation = 0.6f;
+		Settings.OcclusionInterpolationTime = 0.2f;
+		return Source;
+	};
+	Voice = AddSource(TEXT("Voice"), 60.f, 200.f, 2800.f);
+	Steps = AddSource(TEXT("Steps"), -85.f, 100.f, 1400.f);
 }
 
 void AZombie::BeginPlay()
@@ -166,6 +185,7 @@ void AZombie::TakeHit(float Amount, const FVector& Push)
 		LastKnown = Player->GetFeetLocation();
 	}
 	UnseenFor = 0.f;
+	PlayVoice(HitSounds);
 	if (!bHeavy)
 	{
 		Halt();
@@ -213,7 +233,7 @@ void AZombie::Die(const FVector& Push)
 {
 	State = EZombieState::Dead;
 	Halt();
-	PlayVoice(DeathSound);
+	PlayVoice(DeathSounds);
 	SetActorTickEnabled(false);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->DisableMovement();
@@ -249,6 +269,7 @@ void AZombie::UpdateSenses(float Elapsed)
 		if (SeenFor >= ReactionTime && (State == EZombieState::Wander || State == EZombieState::Investigate))
 		{
 			State = EZombieState::Chase;
+			PlayVoice(SpottedSounds);
 			OnSpottedPlayer.Broadcast(this, LastKnown);
 		}
 		return;
@@ -404,7 +425,7 @@ void AZombie::StartAttack()
 	State = EZombieState::Attack;
 	AttackTime = 0.f;
 	bHasStruck = false;
-	PlayVoice(AttackSound);
+	PlayVoice(AttackSounds);
 	PlayAnimation(AttackAnimations, AttackWindup + AttackCooldown);
 }
 
@@ -451,9 +472,9 @@ void AZombie::UpdateSounds(float DeltaSeconds)
 	if (GroanLeft <= 0.f)
 	{
 		GroanLeft = State == EZombieState::Chase ? FMath::FRandRange(2.f, 5.f) : FMath::FRandRange(5.f, 12.f);
-		if (!GroanSounds.IsEmpty() && !Voice->IsPlaying())
+		if (!Voice->IsPlaying())
 		{
-			PlayVoice(GroanSounds[FMath::RandHelper(GroanSounds.Num())]);
+			PlayVoice(GroanSounds);
 		}
 	}
 
@@ -462,18 +483,20 @@ void AZombie::UpdateSounds(float DeltaSeconds)
 	{
 		StepDistance = 0.f;
 		// Los pasos se oyen a 15 m; más lejos ni se reproducen.
-		const float Distance = DistanceToPlayer();
-		if (!StepSounds.IsEmpty() && Distance < 1500.f)
+		USoundBase* Sound = DistanceToPlayer() < 1500.f ? UGameSounds::Pick(StepSounds) : nullptr;
+		if (Sound)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, StepSounds[FMath::RandHelper(StepSounds.Num())], GetFeetLocation(),
-				0.5f * FMath::Square(1.f - Distance / 1500.f), FMath::FRandRange(0.9f, 1.1f));
+			Steps->SetSound(Sound);
+			Steps->SetVolumeMultiplier(0.5f);
+			Steps->SetPitchMultiplier(FMath::FRandRange(0.9f, 1.1f));
+			Steps->Play();
 		}
 	}
 }
 
-void AZombie::PlayVoice(USoundBase* Sound)
+void AZombie::PlayVoice(const TArray<TObjectPtr<USoundBase>>& Options)
 {
-	if (Sound)
+	if (USoundBase* Sound = UGameSounds::Pick(Options))
 	{
 		Voice->SetSound(Sound);
 		Voice->SetPitchMultiplier(OwnPitch);

@@ -61,7 +61,8 @@ protected:
 	/** Si lo que tocó la traza es un zombie, le pega y devuelve true. */
 	bool HitZombie(const FHitResult& Hit) const;
 
-	void PlaySound(USoundBase* Sound, float Volume = 1.f) const;
+	/** Uno al azar de la lista, con el tono apenas cambiado: así dos golpes seguidos no suenan iguales. */
+	void PlaySound(const TArray<TObjectPtr<USoundBase>>& Options, float Volume = 1.f) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ASurvivor> Survivor;

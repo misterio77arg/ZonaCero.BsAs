@@ -163,7 +163,15 @@ public:
 	TArray<TObjectPtr<USoundBase>> StepSounds;
 
 	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
-	TObjectPtr<USoundBase> HurtSound;
+	TArray<TObjectPtr<USoundBase>> HurtSounds;
+
+	/** Latido con poca vida; más rápido y más fuerte cuanto menos queda. */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos")
+	TObjectPtr<USoundBase> HeartbeatSound;
+
+	/** Vida a la que empieza el latido (de 0 a 1). */
+	UPROPERTY(EditAnywhere, Category = "Zona Cero|Sonidos", meta = (ClampMin = 0, ClampMax = 1))
+	float HeartbeatBelow = 0.4f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Zona Cero|Controles")
 	TObjectPtr<UInputMappingContext> InputMapping;
@@ -241,6 +249,7 @@ private:
 	void UpdateNoise(float DeltaSeconds);
 	void UpdateStamina(float DeltaSeconds);
 	void UpdateSteps(float DeltaSeconds);
+	void UpdateHeartbeat(float DeltaSeconds);
 	float FreeLeanFraction(float Side) const;
 
 	/** Cabeza: baja al agacharse y se corre al inclinarse. La cámara cuelga de acá. */
@@ -293,6 +302,7 @@ private:
 	float BurstLeft = 0.f;
 	float StaminaWait = 0.f;
 	float StepDistance = 0.f;
+	float HeartbeatLeft = 0.f;
 	bool bWantsSprint = false;
 	bool bIsSprinting = false;
 	bool bInputLocked = false;

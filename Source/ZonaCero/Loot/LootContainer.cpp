@@ -1,5 +1,6 @@
 #include "Loot/LootContainer.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/ItemData.h"
 #include "Loot/LootItem.h"
@@ -34,7 +35,23 @@ void ALootContainer::BeginPlay()
 
 void ALootContainer::Search(float DeltaSeconds)
 {
+	if (IsSearched())
+	{
+		return;
+	}
 	SearchLeft = FMath::Max(SearchLeft - DeltaSeconds, 0.f);
+	RustleLeft -= DeltaSeconds;
+	if (RustleLeft <= 0.f && !IsSearched())
+	{
+		RustleLeft = FMath::FRandRange(0.45f, 0.75f);
+		UGameSounds::Play(this, SearchSounds, 0.4f);
+	}
+}
+
+void ALootContainer::PlayOpenSound()
+{
+	RustleLeft = 0.5f; // Primero se oye abrir.
+	UGameSounds::Play(this, OpenSounds, 0.6f);
 }
 
 void ALootContainer::FillWithLoot()

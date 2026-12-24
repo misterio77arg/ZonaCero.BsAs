@@ -1,5 +1,6 @@
 #include "Loot/GroundItem.h"
 #include "ZonaCero.h"
+#include "Audio/GameSounds.h"
 #include "Loot/GridInventory.h"
 #include "Loot/ItemData.h"
 #include "Loot/LootItem.h"
@@ -86,6 +87,7 @@ AGroundItem* AGroundItem::Drop(ULootItem* Dropped, ASurvivor* Survivor)
 	Ground->Item = Dropped;
 	Ground->Data = Dropped->Data;
 	Ground->FinishSpawning(Place);
+	UGameSounds::Play(Survivor, UGameSounds::Get()->Drop, 0.5f);
 	return Ground;
 }
 
@@ -95,6 +97,7 @@ bool AGroundItem::PickUp(UGridInventory* Backpack)
 	{
 		return false;
 	}
+	UGameSounds::Play(this, UGameSounds::Get()->PickUp, 0.5f);
 	Destroy();
 	return true;
 }

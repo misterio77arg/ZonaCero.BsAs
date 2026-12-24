@@ -146,6 +146,28 @@ def crear_opciones():
     p.guardar()
 
 
+def sumar_fps():
+    """Agrega la fila "Mostrar FPS" a WBP_Opciones, si no la tiene: agranda el panel y baja el botón de volver."""
+    def buscar(nombre):
+        return unreal.find_object(None, "/Game/UI/WBP_Opciones.WBP_Opciones:WidgetTree." + nombre)
+
+    p = Pantalla.__new__(Pantalla)
+    p.nombre, p.bp = "WBP_Opciones", lib.load_asset("/Game/UI/WBP_Opciones")
+    if buscar("FpsButton"):
+        return
+    panel, volver = buscar("Panel"), buscar("BackButton")
+    if not panel or not volver:
+        raise RuntimeError("WBP_Opciones no tiene Panel o BackButton")
+    for elemento, propiedad in ((panel, "bottom"), (volver, "top")):
+        slot = elemento.get_editor_property("slot")
+        margen = slot.get_offsets()
+        margen.set_editor_property(propiedad, margen.get_editor_property(propiedad) + 90)
+        slot.set_offsets(margen)
+    p.ubicar(p.texto("NombreFps", "Mostrar FPS", 20, panel, GRIS), (0, 0), 70, 621, 400, 40)
+    p.ubicar(p.boton("FpsButton", "No", panel, 18, "FpsText"), (0, 0), 520, 605, 250, 64)
+    p.guardar()
+
+
 def crear_menu():
     p = Pantalla("WBP_Menu", unreal.MainMenuScreen)
     p.fondo(1)
@@ -216,6 +238,7 @@ importar_fondo()
 for nombre, crear in (("WBP_Opciones", crear_opciones), ("WBP_Menu", crear_menu), ("WBP_Pausa", crear_pausa)):
     if not lib.does_asset_exist("/Game/UI/" + nombre):
         crear()
+sumar_fps()
 asignar("/Game/Blueprints/BP_ShelterGameMode", "menu_screen_class", lib.load_asset("/Game/UI/WBP_Menu").generated_class())
 asignar("/Game/Blueprints/BP_RaidGameMode", "pause_screen_class", lib.load_asset("/Game/UI/WBP_Pausa").generated_class())
 crear_tecla()
