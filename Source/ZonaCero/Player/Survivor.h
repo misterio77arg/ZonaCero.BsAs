@@ -92,6 +92,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Zona Cero")
 	FInventoryRequested OnInventoryRequested;
 
+	/** Pide el menú de pausa. Lo atiende la raid. */
+	UPROPERTY(BlueprintAssignable, Category = "Zona Cero")
+	FSurvivorEvent OnPauseRequested;
+
 	UPROPERTY(BlueprintAssignable, Category = "Zona Cero")
 	FSurvivorEvent OnDamaged;
 
@@ -151,7 +155,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero|Mochila")
 	TSubclassOf<AGroundItem> GroundItemClass;
 
-	/** Grados que gira la cámara por cada píxel del mouse. */
+	/** Grados que gira la cámara por cada píxel del mouse. Las opciones del juego lo multiplican. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero|Cámara")
 	float MouseSensitivity = 0.115f;
 
@@ -205,6 +209,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Zona Cero|Controles")
 	TObjectPtr<UInputAction> InventoryAction;
 
+	/** Abrir el menú de pausa. */
+	UPROPERTY(EditDefaultsOnly, Category = "Zona Cero|Controles")
+	TObjectPtr<UInputAction> PauseAction;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -221,6 +229,7 @@ private:
 	void OnFirearm();
 	void OnInteract();
 	void OnInventory();
+	void OnPause();
 
 	UFUNCTION()
 	void OnBackpackChanged();

@@ -15,7 +15,6 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
-#include "Kismet/KismetSystemLibrary.h"
 
 namespace
 {
@@ -71,11 +70,11 @@ void UShelterScreen::BuildLayout(UCanvasPanel* Root)
 	BuyAmmoLabel = MakeText(14);
 	BuyAmmoButton = AddButton(BuyAmmoLabel, ButtonColor, 8.f);
 	StartRaidButton = AddButton(MakeText(20, INVTEXT("Salir a la raid")), MainButtonColor, 8.f);
-	QuitButton = AddButton(MakeText(14, INVTEXT("Cerrar el juego")), ButtonColor, 8.f);
+	MenuButton = AddButton(MakeText(14, INVTEXT("Menú principal")), ButtonColor, 8.f);
 	SellAllButton->OnClicked.AddDynamic(this, &UShelterScreen::OnSellAll);
 	BuyAmmoButton->OnClicked.AddDynamic(this, &UShelterScreen::OnBuyAmmo);
 	StartRaidButton->OnClicked.AddDynamic(this, &UShelterScreen::OnStartRaid);
-	QuitButton->OnClicked.AddDynamic(this, &UShelterScreen::OnQuit);
+	MenuButton->OnClicked.AddDynamic(this, &UShelterScreen::OnMenu);
 
 	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Columns->AddChildToHorizontalBox(MakeColumn(StashTitle, StashGrid))->SetPadding(FMargin(0.f, 0.f, ColumnGap, 0.f));
@@ -155,8 +154,7 @@ void UShelterScreen::OnStartRaid()
 	Shelter->ShowMaps();
 }
 
-void UShelterScreen::OnQuit()
+void UShelterScreen::OnMenu()
 {
-	Profile->SaveGame();
-	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+	Shelter->ShowMenu();
 }

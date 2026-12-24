@@ -7,6 +7,7 @@
 class AExtractionZone;
 class ASurvivor;
 class UInventoryScreen;
+class UPauseScreen;
 class URaidHud;
 
 UENUM(BlueprintType)
@@ -44,12 +45,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
 	void LeaveRaid();
 
+	/** Frena la partida y abre el menú de pausa. */
+	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
+	void PauseRaid();
+
+	/** Se va sin extraer: cuenta como perder, así que lo de la mochila se pierde. */
+	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
+	void AbandonRaid();
+
 	UFUNCTION(BlueprintPure, Category = "Zona Cero")
 	ASurvivor* GetSurvivor() const { return Survivor; }
 
 	const TArray<TObjectPtr<AExtractionZone>>& GetZones() const { return Zones; }
 	URaidHud* GetHud() const { return Hud; }
 	UInventoryScreen* GetInventoryScreen() const { return InventoryScreen; }
+	UPauseScreen* GetPauseScreen() const { return PauseScreen; }
 
 	UPROPERTY(BlueprintAssignable, Category = "Zona Cero")
 	FRaidEnded OnRaidEnded;
@@ -76,6 +86,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
 	TSubclassOf<UInventoryScreen> InventoryScreenClass;
 
+	/** Menú de pausa: WBP_Pausa. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
+	TSubclassOf<UPauseScreen> PauseScreenClass;
+
 private:
 	UFUNCTION()
 	void OnPlayerDied();
@@ -83,6 +97,7 @@ private:
 	UFUNCTION()
 	void OnPlayerExtracted();
 
+	void ResumeRaid();
 	void Finish(ERaidResult NewResult);
 
 	UPROPERTY(Transient)
@@ -96,4 +111,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInventoryScreen> InventoryScreen;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPauseScreen> PauseScreen;
 };

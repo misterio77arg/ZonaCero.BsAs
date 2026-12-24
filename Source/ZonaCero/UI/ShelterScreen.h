@@ -36,7 +36,7 @@ public:
 	TObjectPtr<UButton> StartRaidButton;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Zona Cero")
-	TObjectPtr<UButton> QuitButton;
+	TObjectPtr<UButton> MenuButton;
 
 protected:
 	virtual void BuildLayout(UCanvasPanel* Root) override;
@@ -58,7 +58,7 @@ private:
 	void OnStartRaid();
 
 	UFUNCTION()
-	void OnQuit();
+	void OnMenu();
 
 	void Refresh();
 

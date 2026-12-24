@@ -6,6 +6,7 @@
 
 class ASurvivor;
 class UItemData;
+class UMainMenuScreen;
 class UMapScreen;
 class UShelterScreen;
 
@@ -23,6 +24,10 @@ public:
 	/** Acá no se crea ningún personaje. */
 	virtual void RestartPlayer(AController* NewPlayer) override {}
 
+	/** Muestra el menú principal. Aparece solo al abrir el juego, no al volver de una raid. */
+	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
+	void ShowMenu();
+
 	/** Abre la pantalla para elegir a qué mapa salir. */
 	UFUNCTION(BlueprintCallable, Category = "Zona Cero")
 	void ShowMaps();
@@ -33,6 +38,11 @@ public:
 
 	UShelterScreen* GetScreen() const { return Screen; }
 	UMapScreen* GetMapScreen() const { return MapScreen; }
+	UMainMenuScreen* GetMenuScreen() const { return MenuScreen; }
+
+	/** Menú principal: WBP_Menu. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
+	TSubclassOf<UMainMenuScreen> MenuScreenClass;
 
 	/** Pantalla de elegir mapa: WBP_Mapas. Los mapas y el dibujo se cambian ahí, en el editor de widgets. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zona Cero")
@@ -67,4 +77,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMapScreen> MapScreen;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMainMenuScreen> MenuScreen;
 };

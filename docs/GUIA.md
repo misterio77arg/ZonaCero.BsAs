@@ -4,7 +4,7 @@ Versión en Unreal del prototipo de Godot (`D:\Code\SirenaNegra`, que queda inta
 
 ## Abrir y jugar
 Doble clic en `ZonaCero.uproject`. Se abre `Maps/Refugio` (un mapa vacío: el refugio es una pantalla); **Alt+P** juega
-y **Esc** corta. Para ajustar cosas rápido, abrir `Maps/MapaPrueba` y jugar desde ahí: se entra con la mochila vacía y
+y **Esc** corta (por eso, para probar la pausa ahí, usar **P**). Para ajustar cosas rápido, abrir `Maps/MapaPrueba` y jugar desde ahí: se entra con la mochila vacía y
 la partida guardada no se toca.
 Si pregunta por recompilar el módulo `ZonaCero`, decir que sí.
 
@@ -15,7 +15,7 @@ Si pregunta por recompilar el módulo `ZonaCero`, decir que sí.
 | C | agacharse o pararse | R | recargar |
 | Espacio | saltar | T | linterna |
 | Q / E | inclinarse | F | revisar o agarrar |
-| Tab | mochila | | |
+| Tab | mochila | Esc o P | pausa |
 
 **Refugio.** Clic: pasar entre depósito y mochila. Clic derecho: vender. Arrastrar: acomodar. **R** al arrastrar: girar.
 Lo que queda en la mochila va a la raid. Si extraés, la conservás; si morís o se acaba el tiempo, la perdés. El depósito y
@@ -47,6 +47,7 @@ panel **Class Defaults**, categoría **Zona Cero**.
 | Duración de la raid | `BP_RaidGameMode` |
 | Nombre y segundos de la salida | el actor `Salida_Remis` del mapa |
 | Teclas | `Input/IMC_ZonaCero` |
+| Menú principal, opciones y pausa | `UI/WBP_Menu`, `UI/WBP_Opciones`, `UI/WBP_Pausa` |
 
 `BP_Corredor` y `BP_Gordo` son hijos de `BP_Zombie`: lo que se cambia en el padre les llega, salvo lo que ellos
 redefinen. Para un zombie nuevo: clic derecho en `BP_Zombie` > *Create Child Blueprint Class*, cambiar valores
@@ -83,6 +84,7 @@ contenedores donde pueda aparecer. Para un contenedor nuevo: duplicar `BP_Cajon`
 | `grid_view.gd` | `UI/GridView` |
 | `profile.gd` | `Shelter/GameProfile` |
 | `shelter.gd` | `Shelter/ShelterGameMode`, `UI/ShelterScreen` |
+| (no existía) | `UI/MenuScreens`, `UI/GameOptions` |
 
 ## Provisorio
 - Los zombies son el maniquí de Epic teñido; armas, casas, colectivos, contenedores y objetos son cajas; los sonidos son los generados para Godot.
@@ -104,6 +106,30 @@ las partidas guardadas.
 - El botón que se llame `BackButton` vuelve al refugio. Esc también (adentro del editor, Esc corta la partida).
 
 El nivel de un mapa nuevo tiene que usar como *GameMode Override* `BP_RaidGameMode` o un hijo, como `BP_RaidCentro`.
+
+## Menú, opciones y pausa
+Se editan igual que `WBP_Mapas`: mover, cambiar imágenes, textos y colores con libertad. Cada botón funciona **por su nombre**, así
+que no hay que renombrarlo; si se borra, esa función no aparece y nada se rompe.
+
+| Pantalla | Nombres que hacen algo |
+|---|---|
+| `WBP_Menu` | `PlayButton`, `OptionsButton`, `QuitButton` |
+| `WBP_Pausa` | `ResumeButton`, `OptionsButton`, `AbandonButton`; `ConfirmPanel` con `ConfirmButton` y `CancelButton` |
+| `WBP_Opciones` | `VolumeSlider`, `SensitivitySlider`, `QualityButton`, `FullscreenButton`, `VSyncButton`, el texto de cada uno (`VolumeText`...) y `BackButton` |
+
+- El menú aparece al abrir el juego, no al volver de una raid. Desde el refugio se vuelve con **Menú principal**.
+- La pausa frena la partida. Abandonar cuenta como perder: la mochila se pierde. Con la mochila abierta no se puede pausar.
+- `ConfirmPanel` empieza oculto en el juego, aunque en el diseñador se vea.
+- Las opciones se aplican en el momento y se guardan en `Saved/Config/WindowsEditor/GameUserSettings.ini`. La sensibilidad multiplica a
+  *Mouse Sensitivity* de `BP_Survivor`.
+- Adentro del editor, pantalla completa solo se anota (se ve al abrir el juego aparte) y la calidad también cambia la del editor.
+- En calidad baja, las sombras y la luz que rebota quedan en media: sin ellas, los interiores a oscuras se verían sin linterna.
+  En el centro y en 4K, *Baja* da unos 125 cuadros por segundo y *Épica* unos 100.
+
+**Humo y chispas.** Son la imagen `Fuego` de `WBP_Menu` y `WBP_Mapas`. Se ajustan en `Materials/MI_Fuego`, para las dos a la vez: *Humo*,
+*AltoHumo* (hasta dónde sube, de 0 a 1), *Chispas* (cantidad, de 0 a 1), *BrilloChispas*, *Resplandor* y *Velocidad*. Para que una pantalla
+tenga valores propios, duplicar `MI_Fuego` y elegir la copia en la imagen. Para sacarlo, borrar la imagen. Va detrás de los botones
+por su *ZOrder* (-1; el fondo tiene -2).
 
 ## Mapa del centro
 `Maps/Centro`: el Obelisco, la 9 de Julio y Corrientes, de noche. Se sale ahí desde el refugio; también se puede abrir y jugar directo. Las piezas que
@@ -147,6 +173,8 @@ por segundo, también en plena pelea. Se mide con `Tools/Medir.ps1`; con el jueg
 - `Tools/Probar.ps1`: pruebas automáticas (alrededor de un minuto). Correrlo después de tocar el C++.
 - `Tools/Medir.ps1`: cuánto tarda cada cuadro en 4K. Correrlo solo, con el editor cerrado. Con `-Ajustes` compara opciones.
 - `Tools/crear_mapas.py`: creó `WBP_Mapas`. Si ya existe, no la toca.
+- `Tools/crear_menu.py`: creó el menú, las opciones, la pausa y su tecla. Lo que ya existe no lo toca.
+- `Tools/crear_fuego.py`: creó el humo y las chispas de esas pantallas, con las mismas reglas.
 - `Tools/poner_autos.py`: cambió los autos de cajas por los modelos. Si `BP_Auto` ya tiene modelo, no toca nada.
 - `Tools/crear_centro.py`: creó el mapa del centro y sus piezas, con las mismas reglas que el siguiente.
 - Las fotos del centro que sacan las pruebas quedan en `Saved/Pruebas/Centro_*.png`.

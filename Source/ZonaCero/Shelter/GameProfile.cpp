@@ -7,7 +7,9 @@
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
 UGameProfile* UGameProfile::Get(const UObject* WorldContext)
@@ -18,6 +20,11 @@ UGameProfile* UGameProfile::Get(const UObject* WorldContext)
 
 FString UGameProfile::GetDefaultPath()
 {
+	FString Other; // Las pruebas usan otra, para no tocar la de verdad.
+	if (FParse::Value(FCommandLine::Get(), TEXT("Partida="), Other))
+	{
+		return Other;
+	}
 	return FPaths::ProjectSavedDir() / TEXT("SaveGames/partida.json");
 }
 

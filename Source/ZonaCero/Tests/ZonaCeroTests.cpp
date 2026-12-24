@@ -7,6 +7,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
@@ -39,9 +40,11 @@
 #include "Shelter/GameProfile.h"
 #include "Shelter/ShelterGameMode.h"
 #include "Tests/AutomationCommon.h"
+#include "UI/GameOptions.h"
 #include "UI/GridView.h"
 #include "UI/InventoryScreen.h"
 #include "UI/MapScreen.h"
+#include "UI/MenuScreens.h"
 #include "UI/RaidHud.h"
 #include "UI/ShelterScreen.h"
 #include "UnrealClient.h"
@@ -249,6 +252,19 @@ namespace ZonaCeroTests
 				}
 				return Now - Start >= Seconds;
 			});
+		}
+
+		/** Con la partida en pausa el reloj del mundo no avanza: ahí se espera por cuadros. */
+		void WaitFrames(int32 Count = 15) const
+		{
+			Enqueue([Count]() mutable { return --Count <= 0; });
+		}
+
+		/** Foto de la pantalla, interfaz incluida, en Saved/Pruebas. */
+		void Snapshot(const TCHAR* Name) const
+		{
+			Do([Name]() { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Pruebas/%s.png"), Name), true, false); });
+			WaitFrames();
 		}
 
 		void Check(const FString& What, TFunction<bool()> Condition, TFunction<float()> Value = nullptr) const
@@ -1386,7 +1402,7 @@ bool FZonaCeroShelter::RunTest(const FString&)
 	S.Check(TEXT("entra en la pantalla"), []()
 	{
 		const FGeometry& All = Shelter()->GetScreen()->GetCachedGeometry();
-		const FGeometry& Quit = Shelter()->GetScreen()->QuitButton->GetCachedGeometry();
+		const FGeometry& Quit = Shelter()->GetScreen()->MenuButton->GetCachedGeometry();
 		const FVector2D Corner = FVector2D(All.AbsoluteToLocal(Shelter()->GetScreen()->GetStashGrid()->PointAt(FVector2D::ZeroVector)));
 		const FVector2D End = FVector2D(All.AbsoluteToLocal(Quit.LocalToAbsolute(Quit.GetLocalSize())));
 		return Corner.X > 0.f && Corner.Y > 0.f && End.X > Corner.X && End.X < All.GetLocalSize().X && End.Y < All.GetLocalSize().Y;
@@ -1443,6 +1459,154 @@ bool FZonaCeroShelter::RunTest(const FString&)
 	S.Do([]() { Shelter()->GetMapScreen()->Close(); });
 	S.Check(TEXT("se puede volver"), []() { return !Shelter()->GetMapScreen()->IsInViewport() && Shelter()->GetScreen()->IsInViewport(); });
 	S.Do([]() { Profile()->CloseGame(); DeleteTestSave(); });
+	return true;
+}
+
+/** Menú principal, opciones y pausa. El diseño lo cambia el usuario: se prueba que ande, no dónde está cada cosa. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZonaCeroMenu, "ZonaCero.Menu", ZonaCeroTests::Flags)
+bool FZonaCeroMenu::RunTest(const FString&)
+{
+	const FScript S{ this };
+	static float OldVolume, OldSensitivity;
+	static int32 OldQuality;
+	static bool bOldVSync, bWasFull;
+	static FIntPoint OldSize;
+	static float Clock, Turn;
+	auto Menu = []() { return Shelter()->GetMenuScreen(); };
+	auto Options = [=]() { return Menu()->GetOptionsScreen(); };
+	auto Pause = []() { return Raid()->GetPauseScreen(); };
+	auto Look = []()
+	{
+		const float Before = Controller()->GetControlRotation().Yaw;
+		Controller()->InputKey(FInputKeyEventArgs(nullptr, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), EKeys::MouseX, 100.f, 1.f / 60.f, 1, FPlatformTime::Cycles64()));
+		return Before;
+	};
+
+	S.Do([]()
+	{
+		const UGameOptions* Now = UGameOptions::Get();
+		OldVolume = Now->GetVolume();
+		OldSensitivity = Now->GetSensitivity();
+		OldQuality = Now->GetQuality();
+		bOldVSync = Now->IsVSyncEnabled();
+		DeleteTestSave();
+		OpenTestGame();
+		Profile()->GetBackpack()->Add(Item(TEXT("Reloj")));
+		Profile()->GetStash()->Add(Item(TEXT("Bateria")));
+	});
+	S.EnterShelter();
+	S.Check(TEXT("con la partida abierta no aparece el menú"), [=]() { return !Menu(); });
+	S.Check(TEXT("las opciones son las del proyecto"), []() { return GEngine->GetGameUserSettings()->IsA<UGameOptions>(); });
+	S.Do([]() { Shelter()->GetScreen()->MenuButton->OnClicked.Broadcast(); });
+	S.Wait(0.3f);
+	S.Check(TEXT("el refugio abre el menú, con sus tres botones"), [=]() { return Menu() && Menu()->IsInViewport() && Menu()->PlayButton && Menu()->OptionsButton && Menu()->QuitButton; });
+	S.Snapshot(TEXT("Menu"));
+	S.Wait(1.f); // Dos fotos, para ver que el humo se mueve.
+	S.Snapshot(TEXT("MenuDespues"));
+	S.Do([]() { UiKey(EKeys::Escape); });
+	S.Check(TEXT("Esc no lo cierra"), [=]() { return Menu()->IsInViewport(); });
+
+	S.Do([=]() { Menu()->OptionsButton->OnClicked.Broadcast(); });
+	S.Wait(0.3f);
+	S.Check(TEXT("abre las opciones, completas"), [=]()
+	{
+		const UOptionsScreen* O = Options();
+		return O && O->IsInViewport() && O->VolumeSlider && O->VolumeText && O->SensitivitySlider && O->SensitivityText && O->QualityButton
+			&& O->QualityText && O->FullscreenButton && O->FullscreenText && O->VSyncButton && O->VSyncText && O->BackButton;
+	});
+	S.Snapshot(TEXT("Opciones"));
+	S.Do([=]()
+	{
+		UGameOptions::Get()->SetQuality(3);
+		Options()->VolumeSlider->OnValueChanged.Broadcast(0.4f);
+		Options()->SensitivitySlider->OnValueChanged.Broadcast(2.f);
+		Options()->VSyncButton->OnClicked.Broadcast();
+		Options()->QualityButton->OnClicked.Broadcast();
+	});
+	S.Check(TEXT("cambian el volumen y la sensibilidad"), [=]() { return UGameOptions::Get()->GetVolume() == 0.4f && UGameOptions::Get()->GetSensitivity() == 2.f && Options()->VolumeText->GetText().ToString() == TEXT("40 %"); });
+	S.Check(TEXT("después de épica viene baja"), [=]()
+	{
+		const IConsoleVariable* Distance = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ViewDistanceQuality"));
+		return UGameOptions::Get()->GetQuality() == 0 && Distance->GetInt() == 0 && Options()->QualityText->GetText().ToString() == TEXT("Baja");
+	});
+	S.Check(TEXT("en baja los interiores siguen a oscuras"), []() { return IConsoleManager::Get().FindConsoleVariable(TEXT("sg.GlobalIlluminationQuality"))->GetInt() == 1 && IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality"))->GetInt() == 1; });
+	S.Check(TEXT("cambia la sincronización vertical"), []() { return UGameOptions::Get()->IsVSyncEnabled() != bOldVSync; });
+	S.Do([=]() { bWasFull = UGameOptions::Get()->IsFullscreen(); OldSize = UGameOptions::Get()->GetScreenResolution(); Options()->FullscreenButton->OnClicked.Broadcast(); });
+	S.WaitFrames();
+	S.Check(TEXT("pasa de pantalla completa a ventana, o al revés"), [=]()
+	{
+		return UGameOptions::Get()->IsFullscreen() != bWasFull && Options()->FullscreenText->GetText().ToString() == (bWasFull ? TEXT("No") : TEXT("Sí"));
+	});
+	S.Do([]()
+	{
+		UGameOptions* Now = UGameOptions::Get();
+		Now->SetFullscreen(bWasFull);
+		Now->SetScreenResolution(OldSize);
+		Now->ConfirmVideoMode();
+	});
+	S.Do([]() { UiKey(EKeys::Escape); });
+	S.Check(TEXT("Esc vuelve al menú"), [=]() { return !Options()->IsInViewport() && Menu()->IsInViewport(); });
+	S.Do([]() { UGameOptions::Get()->SetVolume(1.f); UGameOptions::Get()->LoadSettings(true); });
+	S.Check(TEXT("quedaron guardadas en el disco"), []() { return UGameOptions::Get()->GetVolume() == 0.4f && UGameOptions::Get()->GetSensitivity() == 2.f; });
+	S.Do([]() { UGameOptions::Get()->SetQuality(OldQuality); });
+	S.Do([=]() { Menu()->PlayButton->OnClicked.Broadcast(); });
+	S.Check(TEXT("jugar entra al refugio"), [=]() { return !Menu()->IsInViewport() && Shelter()->GetScreen()->IsInViewport(); });
+
+	S.LeaveShelter();
+	S.Do([=]() { Turn = Look(); });
+	S.Wait(0.1f);
+	S.Check(TEXT("con el doble de sensibilidad gira el doble"), []()
+	{
+		return FMath::IsNearlyEqual(FMath::FindDeltaAngleDegrees(Turn, float(Controller()->GetControlRotation().Yaw)), 100.f * Player()->MouseSensitivity * 2.f, 0.5f);
+	}, []() { return FMath::FindDeltaAngleDegrees(Turn, float(Controller()->GetControlRotation().Yaw)); });
+	S.Do([]() { Press(EKeys::Escape); Release(EKeys::Escape); });
+	S.WaitFrames();
+	S.Check(TEXT("Esc frena la raid"), [=]() { return Pause() && Pause()->IsInViewport() && World()->IsPaused() && Controller()->bShowMouseCursor; });
+	S.Do([]() { Clock = Raid()->TimeLeft; });
+	S.Snapshot(TEXT("Pausa"));
+	S.WaitFrames();
+	S.Check(TEXT("el reloj no corre"), []() { return Raid()->TimeLeft == Clock; });
+	S.Do([]() { UiKey(EKeys::P); });
+	S.WaitFrames();
+	S.Check(TEXT("la misma tecla sigue jugando"), [=]() { return !Pause()->IsInViewport() && !World()->IsPaused() && !Player()->IsInputLocked() && !Controller()->bShowMouseCursor && Raid()->TimeLeft < Clock; });
+
+	S.Do([]() { Press(EKeys::Tab); Release(EKeys::Tab); });
+	S.Wait(0.2f);
+	S.Do([]() { UiKey(EKeys::Escape); });
+	S.Wait(0.2f);
+	S.Check(TEXT("con la mochila abierta, Esc solo la cierra"), []() { return !Screen()->IsOpen() && !World()->IsPaused(); });
+
+	S.Do([]() { Press(EKeys::P); Release(EKeys::P); });
+	S.WaitFrames();
+	S.Do([=]() { Pause()->AbandonButton->OnClicked.Broadcast(); });
+	S.WaitFrames();
+	S.Check(TEXT("abandonar pregunta antes"), [=]() { return World()->IsPaused() && Pause()->ConfirmPanel->IsVisible() && Profile()->GetBackpack()->GetItems().Num() == 1; });
+	S.Snapshot(TEXT("Abandonar"));
+	S.Do([]() { UiKey(EKeys::Escape); });
+	S.Check(TEXT("Esc cancela"), [=]() { return Pause()->IsInViewport() && !Pause()->ConfirmPanel->IsVisible(); });
+	S.Do([=]() { Pause()->AbandonButton->OnClicked.Broadcast(); Pause()->ConfirmButton->OnClicked.Broadcast(); });
+	S.WaitForShelter();
+	S.Check(TEXT("abandonar vuelve al refugio sin la mochila"), []() { return Profile()->GetBackpack()->GetItems().IsEmpty() && Profile()->GetStash()->GetItems().Num() == 1 && !World()->IsPaused(); });
+	S.Check(TEXT("y no muestra el menú"), [=]() { return !Menu(); });
+	S.Do([]()
+	{
+		// Como recién abierto el juego: sin partida abierta, y con la de prueba en lugar de la de verdad.
+		Profile()->CloseGame();
+		FCommandLine::Append(*FString::Printf(TEXT(" -Partida=\"%s\""), *TestSave()));
+	});
+	S.EnterShelter();
+	S.Check(TEXT("al abrir el juego aparece solo"), [=]() { return Menu() && Menu()->IsInViewport() && Profile()->IsOpen() && Profile()->GetStash()->GetItems().Num() == 1; });
+	S.Do([]()
+	{
+		UGameOptions* Now = UGameOptions::Get();
+		Now->SetVolume(OldVolume);
+		Now->SetSensitivity(OldSensitivity);
+		Now->SetVSyncEnabled(bOldVSync);
+		Now->SetQuality(OldQuality);
+		Now->SaveSettings();
+		Profile()->CloseGame();
+		DeleteTestSave();
+	});
 	return true;
 }
 

@@ -5,6 +5,7 @@
 #include "Player/FlashlightComponent.h"
 #include "Player/InteractorComponent.h"
 #include "Shelter/GameProfile.h"
+#include "UI/GameOptions.h"
 #include "Weapons/FirearmComponent.h"
 #include "Weapons/MeleeWeaponComponent.h"
 #include "Camera/CameraComponent.h"
@@ -158,6 +159,10 @@ void ASurvivor::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 	Input->BindAction(FirearmAction, ETriggerEvent::Started, this, &ASurvivor::OnFirearm);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &ASurvivor::OnInteract);
 	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &ASurvivor::OnInventory);
+	if (PauseAction)
+	{
+		Input->BindAction(PauseAction, ETriggerEvent::Started, this, &ASurvivor::OnPause);
+	}
 }
 
 void ASurvivor::Tick(float DeltaSeconds)
@@ -317,7 +322,7 @@ void ASurvivor::OnMove(const FInputActionValue& Value)
 
 void ASurvivor::OnLook(const FInputActionValue& Value)
 {
-	const FVector2D Look = Value.Get<FVector2D>() * MouseSensitivity;
+	const FVector2D Look = Value.Get<FVector2D>() * MouseSensitivity * UGameOptions::Get()->GetSensitivity();
 	if (Controller)
 	{
 		FRotator Rotation = Controller->GetControlRotation();
@@ -389,6 +394,11 @@ void ASurvivor::OnInteract()
 void ASurvivor::OnInventory()
 {
 	OnInventoryRequested.Broadcast(nullptr);
+}
+
+void ASurvivor::OnPause()
+{
+	OnPauseRequested.Broadcast();
 }
 
 void ASurvivor::UpdateMovement()

@@ -3,7 +3,9 @@
 #include "Player/Survivor.h"
 #include "Raid/ExtractionZone.h"
 #include "Shelter/GameProfile.h"
+#include "UI/GameOptions.h"
 #include "UI/InventoryScreen.h"
+#include "UI/MenuScreens.h"
 #include "UI/RaidHud.h"
 #include "Zombies/Zombie.h"
 #include "Blueprint/UserWidget.h"
@@ -24,6 +26,7 @@ void ARaidGameMode::StartPlay()
 {
 	Super::StartPlay();
 	TimeLeft = DurationSeconds;
+	UGameOptions::Get()->ApplyVolume(this);
 
 	for (AExtractionZone* Zone : TActorRange<AExtractionZone>(GetWorld()))
 	{
@@ -40,6 +43,7 @@ void ARaidGameMode::StartPlay()
 		return;
 	}
 	Survivor->OnDied.AddDynamic(this, &ARaidGameMode::OnPlayerDied);
+	Survivor->OnPauseRequested.AddDynamic(this, &ARaidGameMode::PauseRaid);
 
 	PlayerController->SetInputMode(FInputModeGameOnly());
 	PlayerController->SetShowMouseCursor(false);
@@ -101,6 +105,51 @@ void ARaidGameMode::Finish(ERaidResult NewResult)
 		Profile->FinishRaid(Result == ERaidResult::Extracted);
 	}
 	OnRaidEnded.Broadcast(Result);
+}
+
+void ARaidGameMode::PauseRaid()
+{
+	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PauseScreenClass)
+	{
+		UE_LOG(LogZonaCero, Warning, TEXT("No hay menú de pausa: falta asignar Pause Screen Class en BP_RaidGameMode."));
+		return;
+	}
+	if (!PlayerController || !Survivor || Survivor->IsInputLocked() || Result != ERaidResult::InProgress)
+	{
+		return;
+	}
+	Survivor->SetInputLocked(true);
+	UGameplayStatics::SetGamePaused(this, true);
+	PauseScreen = CreateWidget<UPauseScreen>(PlayerController, PauseScreenClass);
+	PauseScreen->SetRaid(this);
+	PauseScreen->OnClosed.AddUObject(this, &ARaidGameMode::ResumeRaid);
+	PauseScreen->AddToViewport(20);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(PauseScreen->TakeWidget());
+	PlayerController->SetInputMode(Mode);
+	PlayerController->SetShowMouseCursor(true);
+}
+
+void ARaidGameMode::ResumeRaid()
+{
+	UGameplayStatics::SetGamePaused(this, false);
+	Survivor->SetInputLocked(false);
+	if (APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		PlayerController->SetInputMode(FInputModeGameOnly());
+		PlayerController->SetShowMouseCursor(false);
+	}
+}
+
+/** Queda en pausa hasta que carga el otro mapa, así no pasa nada en el medio. */
+void ARaidGameMode::AbandonRaid()
+{
+	if (Result == ERaidResult::InProgress)
+	{
+		UGameProfile::Get(this)->FinishRaid(false);
+		LeaveRaid();
+	}
 }
 
 void ARaidGameMode::RestartRaid()
